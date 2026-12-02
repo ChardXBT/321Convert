@@ -123,11 +123,12 @@ def image_to_text(input_path: Path, output_path: Path, options: dict) -> Convers
         ) from exc
     # Shrink while decoding (JPEG draft is a cheap integer downsample) so the
     # RGB copy fed to the engine is already near the recognition size.
+    recognition_side = min(MAX_OCR_SIDE, options.get("max_dimension") or MAX_OCR_SIDE)
     frame = None
     try:
-        image.draft("RGB", (MAX_OCR_SIDE, MAX_OCR_SIDE))
-        if max(image.size) > MAX_OCR_SIDE:
-            image.thumbnail((MAX_OCR_SIDE, MAX_OCR_SIDE))
+        image.draft("RGB", (recognition_side, recognition_side))
+        if max(image.size) > recognition_side:
+            image.thumbnail((recognition_side, recognition_side))
         transposed = ImageOps.exif_transpose(image)
         try:
             frame = transposed.convert("RGB")
