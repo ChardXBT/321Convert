@@ -1,0 +1,151 @@
+"""Machine-checkable slices of the public API/configuration inventory.
+
+These tests intentionally describe the current compatibility surface. They are
+not a preference for every shape here; changing a redundant representation
+should be a conscious contract decision documented in docs/PUBLIC-API-INVENTORY.md.
+"""
+
+import json
+import re
+from pathlib import Path
+
+import app as app_module
+import conversions
+from core import config, registry
+from tests import samples
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _snake(camel: str) -> str:
+    return re.sub(r"(?<!^)([A-Z])", r"_\1", camel).lower()
+
+
+def test_public_http_route_inventory_exact():
+    actual = {rule.rule: set(rule.methods) for rule in app_module.app.url_map.iter_rules()}
+    assert actual == {
+        "/": {"GET", "HEAD", "OPTIONS"},
+        "/api/convert": {"POST", "OPTIONS"},
+        "/api/formats": {"GET", "HEAD", "OPTIONS"},
+        "/convert": {"POST", "OPTIONS"},
+        "/document/convert": {"POST", "OPTIONS"},
+        "/health": {"GET", "HEAD", "OPTIONS"},
+        "/robots.txt": {"GET", "HEAD", "OPTIONS"},
+        "/static/<path:filename>": {"GET", "HEAD", "OPTIONS"},
+    }
+
+
+def test_registry_inventory_counts():
+    assert len(registry.FAMILIES) == 8
+    assert len({ext for family in registry.FAMILIES for ext in family.extensions}) == 21
+    assert len(registry.OUTPUT_FORMATS) == 16
+    assert len({output for family in registry.FAMILIES for output in family.outputs}) == 15
+    assert len(registry.OPTIONS) == 4
+    assert sum(len(family.outputs) for family in registry.FAMILIES) == 26
+    assert len(conversions.CONVERTERS) == 26
+    option_slots = sum(
+        len(registry.options_for(family.id, output))
+        for family in registry.FAMILIES
+        for output in family.outputs
+    )
+    assert option_slots == 20
+
+
+def test_success_conversion_response_header_contract(client):
+    response = samples.convert(client, "inventory.png", samples.png(), "jpg", quality=82)
+    assert response.status_code == 200
+    assert response.mimetype == "image/jpeg"
+    assert response.headers["Content-Disposition"] == "attachment; filename=inventory.jpg"
+    assert json.loads(response.headers["X-Conversion-Notes"]) == []
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.headers["Referrer-Policy"] == "no-referrer"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["X-Frame-Options"] == "DENY"
+    assert response.headers["Permissions-Policy"] == "camera=(), microphone=(), geolocation=(), payment=()"
+    assert response.headers["Cross-Origin-Resource-Policy"] == "same-origin"
+    assert response.headers["Cross-Origin-Opener-Policy"] == "same-origin"
+    assert "Expires" in response.headers
+
+
+def test_upload_size_descriptor_is_the_current_integer_mib_contract(monkeypatch):
+    monkeypatch.setattr(config, "MAX_UPLOAD_BYTES", 26_214_401)
+    assert registry.describe()["max_upload_mb"] == 25
+
+    monkeypatch.setattr(config, "MAX_UPLOAD_BYTES", 524_288)
+    assert registry.describe()["max_upload_mb"] == 0
+
+
+def test_ui_option_control_inventory_matches_public_options():
+    template = (ROOT / "templates/index.html").read_text()
+    javascript = (ROOT / "static/app.js").read_text()
+    expected = {option.id for option in registry.OPTIONS}
+
+    template_inputs = {_snake(match) for match in re.findall(r'<input id="opt([A-Za-z]+)"', template)}
+    fields_match = re.search(r"fields:\s*\{(?P<body>.*?)\n\s*\}", javascript, re.S)
+    assert fields_match is not None
+    js_fields = set(re.findall(r"^\s*([a-z_]+):\s*document", fields_match.group("body"), re.M))
+
+    assert template_inputs == expected
+    assert js_fields == expected
+
+
+def test_legacy_document_conversion_type_inventory():
+    assert app_module.LEGACY_DOCUMENT_CONVERSIONS == {
+        "html_to_pdf": "pdf",
+        "excel_to_pdf": "pdf",
+        "pdf_to_docx": "docx",
+        "create_csv_from_excel": "csv",
+        "text_to_html": "html",
+    }
+
+
+def test_target_spelling_normalization_inventory(client):
+    for target in ("JPG", ".jpg", "..JpG"):
+        response = samples.convert(client, "target-normalization.png", samples.png(), target)
+        assert response.status_code == 200
+        assert response.mimetype == "image/jpeg"
+        assert response.headers["Content-Disposition"] == "attachment; filename=target-normalization.jpg"
+
+
+def test_legacy_aliases_are_target_selectors_not_family_guards(client):
+    image_route = client.post(
+        "/convert",
+        data={"image": (samples.text(), "note.txt"), "output_format": "html"},
+        content_type="multipart/form-data",
+    )
+    assert image_route.status_code == 200
+    assert image_route.mimetype == "text/html"
+
+    document_route = client.post(
+        "/document/convert",
+        data={"file": (samples.markdown(), "note.md"), "conversion_type": "text_to_html"},
+        content_type="multipart/form-data",
+    )
+    assert document_route.status_code == 200
+    assert document_route.mimetype == "text/html"
+
+
+def test_deployment_configuration_duplication_inventory():
+    procfile = (ROOT / "Procfile").read_text().strip()
+    render = (ROOT / "render.yaml").read_text()
+    proc_command = procfile.split(" ", 1)[1]
+    render_command = re.search(r"startCommand: (.*)", render).group(1).strip()
+    assert render_command == proc_command
+
+    render_env = dict(re.findall(r"- key: ([A-Z_]+)\n\s+value: \"?([^\"\n]+?)\"?\n", render))
+    duplicate_defaults = {
+        "MAX_UPLOAD_BYTES": str(config.MAX_UPLOAD_BYTES),
+        "MAX_OUTPUT_BYTES": str(config.MAX_OUTPUT_BYTES),
+        "CONVERSION_TIMEOUT": str(int(config.CONVERSION_TIMEOUT)),
+        "CONVERSION_MEMORY_BYTES": str(config.CONVERSION_MEMORY_BYTES),
+        "RATE_LIMIT_REQUESTS": str(config.RATE_LIMIT_REQUESTS),
+    }
+    assert sorted(key for key, default in duplicate_defaults.items() if render_env.get(key) == default) == [
+        "CONVERSION_MEMORY_BYTES",
+        "CONVERSION_TIMEOUT",
+        "MAX_OUTPUT_BYTES",
+        "MAX_UPLOAD_BYTES",
+        "RATE_LIMIT_REQUESTS",
+    ]
+    assert render_env["MAX_CONCURRENT_CONVERSIONS"] == "1"
+    assert render_env["TRUST_PROXY"] == "true"
