@@ -93,7 +93,7 @@ def recognize(image) -> str:
     except Exception as exc:
         if _memory_error(exc):
             raise ConversionError("The conversion needs too much memory. Try a smaller file.") from exc
-        if _model_error(exc.__cause__ or exc):
+        if isinstance(exc, ImportError) or _model_error(exc.__cause__ or exc):
             raise ConversionError("Text recognition is unavailable right now.") from exc
         raise
     txts = getattr(result, "txts", None)
@@ -112,11 +112,11 @@ def image_to_text(input_path: Path, output_path: Path, options: dict) -> Convers
     """image -> txt converter entry point."""
     from PIL import ImageOps, UnidentifiedImageError
 
-    from conversions.images import INPUT_FORMATS
+    from conversions.images import _registered_formats
 
     Image = conversions._pillow()
     try:
-        image = Image.open(input_path, formats=INPUT_FORMATS)
+        image = Image.open(input_path, formats=_registered_formats(Image))
     except (UnidentifiedImageError, OSError) as exc:
         raise ConversionError(
             "The image could not be read. It may be damaged or not a supported image."
