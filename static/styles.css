@@ -611,6 +611,12 @@ output {
     color: var(--muted);
 }
 
+.ghost-button:disabled,
+.icon-button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
 /* --- options -------------------------------------------------------------- */
 
 .options {
