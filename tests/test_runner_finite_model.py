@@ -5,6 +5,7 @@ from scripts.check_runner_finite_model import (
     RUNNING,
     STARVATION_CYCLE,
     STARVATION_CYCLE_START,
+    STARVATION_DEFERRED_CYCLE,
     STARVATION_PREFIX,
     WAITING,
     Action,
@@ -16,6 +17,7 @@ from scripts.check_runner_finite_model import (
     enumerate_model,
     initial_state,
     model_errors,
+    repeated_busy_starvation_cycle_exists_within,
     run_trace,
     slots_held,
     step,
@@ -76,6 +78,20 @@ def test_running_and_cleanup_have_no_progress_bypass():
                 assert kinds == terminal_kinds
             elif local.phase is Phase.CLEANUP:
                 assert kinds == {ActionKind.RELEASE}
+
+
+def test_deferred_wait_cycle_is_valid_but_not_repeated_busy():
+    cycle_states = run_trace(STARVATION_CYCLE_START, STARVATION_DEFERRED_CYCLE, capacity=1)
+    assert cycle_states[-1] == STARVATION_CYCLE_START
+    assert len(STARVATION_DEFERRED_CYCLE) == 5
+    assert all(action.client == 1 for action in STARVATION_DEFERRED_CYCLE)
+    assert cycle_states[-1][0] == STARVATION_CYCLE_START[0]
+
+
+def test_repeated_busy_starvation_cycle_is_minimal_by_exhaustion():
+    _, edges = enumerate_model(clients=2, capacity=1)
+    assert not repeated_busy_starvation_cycle_exists_within(edges, max_depth=7)
+    assert repeated_busy_starvation_cycle_exists_within(edges, max_depth=8)
 
 
 def test_starvation_counterexample_prefix_and_cycle_are_valid():

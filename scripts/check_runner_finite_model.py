@@ -1,7 +1,7 @@
 """Offline finite model of conversion-slot ownership and runner termination."""
 
 import sys
-from collections import Counter, deque
+from collections import Counter, defaultdict, deque
 from dataclasses import dataclass
 from enum import Enum
 
@@ -70,6 +70,13 @@ STARVATION_CYCLE = (
     Action(ActionKind.WAIT_EXPIRED, 0),
     Action(ActionKind.RESET, 0),
     Action(ActionKind.ARRIVE, 0),
+    Action(ActionKind.TIMEOUT, 1),
+    Action(ActionKind.RELEASE, 1),
+    Action(ActionKind.RESET, 1),
+    Action(ActionKind.ARRIVE, 1),
+    Action(ActionKind.ACQUIRE, 1),
+)
+STARVATION_DEFERRED_CYCLE = (
     Action(ActionKind.TIMEOUT, 1),
     Action(ActionKind.RELEASE, 1),
     Action(ActionKind.RESET, 1),
@@ -182,33 +189,57 @@ def edge_errors(edge: Edge, capacity: int) -> list[str]:
     errors = []
     held_before = slots_held(before)
     held_after = slots_held(after)
-    if action not in enabled_actions(before, capacity):
-        errors.append(f"{action.label()} is disabled in {format_state(before)}")
-    elif step(before, action, capacity) != after:
-        errors.append(f"{action.label()} does not match the state table")
+    local_before = before[action.client]
+    local_after = after[action.client]
+
     changed = [client for client in range(len(before)) if before[client] != after[client]]
     if changed != [action.client]:
         errors.append(f"{action.label()} changes clients {changed}")
-    if action.kind is ActionKind.ACQUIRE and held_after != held_before + 1:
-        errors.append("acquire does not add exactly one held slot")
-    if action.kind is ActionKind.WAIT_EXPIRED:
+
+    if action.kind is ActionKind.ARRIVE:
+        if local_before.phase is not Phase.IDLE or local_after != WAITING:
+            errors.append("arrive does not move exactly idle -> waiting")
+        if held_after != held_before:
+            errors.append("arrive changes slot occupancy")
+    elif action.kind is ActionKind.ACQUIRE:
+        if local_before.phase is not Phase.WAITING or local_after != RUNNING:
+            errors.append("acquire does not move exactly waiting -> running")
+        if held_before >= capacity:
+            errors.append("acquire at full capacity")
+        if held_after != held_before + 1:
+            errors.append("acquire does not add exactly one held slot")
+    elif action.kind is ActionKind.WAIT_EXPIRED:
+        if local_before.phase is not Phase.WAITING or local_after != done_state(Outcome.BUSY):
+            errors.append("busy wait expiry does not move exactly waiting -> done(busy)")
         if held_after != held_before:
             errors.append("busy wait expiry changes slot occupancy")
-        if after[action.client].outcome is not Outcome.BUSY:
-            errors.append("busy wait expiry does not end busy")
-    if action.kind in {ActionKind.WORKER_RESULT, ActionKind.TIMEOUT}:
-        expected = action.outcome if action.kind is ActionKind.WORKER_RESULT else Outcome.TIMEOUT
+    elif action.kind is ActionKind.WORKER_RESULT:
+        if action.outcome not in TERMINAL_WORKER_OUTCOMES:
+            errors.append("worker result has an undeclared outcome")
+        if local_before.phase is not Phase.RUNNING or local_after != cleanup_state(action.outcome):
+            errors.append("worker result is not preserved into cleanup")
         if held_after != held_before:
-            errors.append("terminal disposition releases the slot before cleanup")
-        if after[action.client].phase is not Phase.CLEANUP or after[action.client].outcome is not expected:
-            errors.append("terminal disposition is not preserved into cleanup")
-    if action.kind is ActionKind.RELEASE:
+            errors.append("worker result releases the slot before cleanup")
+    elif action.kind is ActionKind.TIMEOUT:
+        if local_before.phase is not Phase.RUNNING or local_after != cleanup_state(Outcome.TIMEOUT):
+            errors.append("timeout does not move exactly running -> cleanup(timeout)")
+        if held_after != held_before:
+            errors.append("timeout releases the slot before cleanup")
+    elif action.kind is ActionKind.RELEASE:
+        if local_before.phase is not Phase.CLEANUP:
+            errors.append("release before terminal cleanup")
+        if local_after != done_state(local_before.outcome):
+            errors.append("release does not preserve the terminal outcome into done")
         if held_after != held_before - 1:
             errors.append("release does not remove exactly one held slot")
-        if before[action.client].phase is not Phase.CLEANUP:
-            errors.append("release before terminal cleanup")
-        if after[action.client].outcome != before[action.client].outcome:
-            errors.append("release changes the terminal outcome")
+    elif action.kind is ActionKind.RESET:
+        if local_before.phase is not Phase.DONE or local_after != IDLE:
+            errors.append("reset does not move exactly done -> idle")
+        if held_after != held_before:
+            errors.append("reset changes slot occupancy")
+    else:
+        errors.append(f"unknown action kind {action.kind}")
+
     for client in range(len(before)):
         enters_done = before[client].phase is not Phase.DONE and after[client].phase is Phase.DONE
         non_busy = after[client].outcome is not Outcome.BUSY
@@ -233,6 +264,41 @@ def format_local(client: int, local: LocalState) -> str:
 
 def format_state(state: State) -> str:
     return " ".join(format_local(client, local) for client, local in enumerate(state))
+
+
+def starvation_event_mask(action: Action) -> int:
+    mask = 0
+    if action.kind is ActionKind.WAIT_EXPIRED and action.client == 0:
+        mask |= 1
+    if action.kind is ActionKind.TIMEOUT and action.client == 1:
+        mask |= 2
+    if action.kind is ActionKind.RELEASE and action.client == 1:
+        mask |= 4
+    if action.kind is ActionKind.ACQUIRE and action.client == 1:
+        mask |= 8
+    return mask
+
+
+def repeated_busy_starvation_cycle_exists_within(edges: tuple[Edge, ...], max_depth: int) -> bool:
+    states = {before for before, _, _ in edges}
+    outgoing = defaultdict(list)
+    for before, action, after in edges:
+        outgoing[before].append((action, after))
+    required_mask = 0b1111
+    for start in states:
+        frontier = {(start, 0)}
+        for _ in range(max_depth):
+            next_frontier = set()
+            for current, mask in frontier:
+                for action, after in outgoing[current]:
+                    if action.kind is ActionKind.ACQUIRE and action.client == 0:
+                        continue
+                    next_mask = mask | starvation_event_mask(action)
+                    if after == start and next_mask == required_mask:
+                        return True
+                    next_frontier.add((after, next_mask))
+            frontier = next_frontier
+    return False
 
 
 def action_counts(edges: tuple[Edge, ...]) -> Counter:
