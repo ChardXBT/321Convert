@@ -191,6 +191,17 @@ def edge_errors(edge: Edge, capacity: int) -> list[str]:
         errors.append(f"{action.label()} changes clients {changed}")
     if action.kind is ActionKind.ACQUIRE and held_after != held_before + 1:
         errors.append("acquire does not add exactly one held slot")
+    if action.kind is ActionKind.WAIT_EXPIRED:
+        if held_after != held_before:
+            errors.append("busy wait expiry changes slot occupancy")
+        if after[action.client].outcome is not Outcome.BUSY:
+            errors.append("busy wait expiry does not end busy")
+    if action.kind in {ActionKind.WORKER_RESULT, ActionKind.TIMEOUT}:
+        expected = action.outcome if action.kind is ActionKind.WORKER_RESULT else Outcome.TIMEOUT
+        if held_after != held_before:
+            errors.append("terminal disposition releases the slot before cleanup")
+        if after[action.client].phase is not Phase.CLEANUP or after[action.client].outcome is not expected:
+            errors.append("terminal disposition is not preserved into cleanup")
     if action.kind is ActionKind.RELEASE:
         if held_after != held_before - 1:
             errors.append("release does not remove exactly one held slot")
