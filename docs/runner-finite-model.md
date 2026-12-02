@@ -132,11 +132,12 @@ the wake order must not be relied on. A woken thread also has to re-enter the co
 lock before it can decrement the semaphore, so another thread can barge in first. There
 is no FIFO or anti-starvation promise.
 
-`BUSY_WAIT_SECONDS` still bounds each individual acquisition attempt: a caller that loses
-the race eventually receives `ConverterBusy` and the HTTP layer can return 503. Thus the
-fairness question is not whether one acquire call waits forever under normal time and
-thread scheduling. It is whether a repeated caller must eventually win a conversion slot.
-The implementation gives no such guarantee.
+Ignoring the excluded OS scheduling latency, `BUSY_WAIT_SECONDS` still bounds each
+individual acquisition attempt: a caller that loses the race eventually receives
+`ConverterBusy` and the HTTP layer can return 503. Thus the fairness question is not
+whether one acquire call waits forever under normal time and thread scheduling. It is
+whether a repeated caller must eventually win a conversion slot. The implementation gives
+no such guarantee.
 
 Weak thread fairness is not enough to rule that out: every thread can run regularly while
 the victim's `acquire` action loses each race. Strong action fairness would rule it out
@@ -172,8 +173,8 @@ acquire[1]        -> 0:waiting 1:running
 
 Every individual request terminates, and requester 1 does release after every timeout.
 Nevertheless requester 0 never acquires a slot: after each release, requester 1 can reset,
-arrive, and acquire before requester 0 is scheduled through the non-FIFO semaphore. The
-victim's outcome is repeated `busy`, not a stuck acquire call.
+arrive, and acquire before requester 0's notified acquisition wins the semaphore condition
+lock. The victim's outcome is repeated `busy`, not a stuck acquire call.
 
 The cycle is minimal for this state table and this timeout-release starvation shape. Two
 requesters and one slot are the smallest bounds with contention. Returning to the same
