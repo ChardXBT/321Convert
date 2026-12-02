@@ -282,8 +282,9 @@ real conversions succeed before a deploy can rely on them.
 - `pytest` unit and API tests run with `CONVERSION_ISOLATION=inline` for speed; `tests/test_runner.py`
   exercises `process` mode (success, timeout kill, crash isolation, busy 503, idle-worker
   lifecycle on spawn platforms).
-- `tests/test_ocr.py` (marked `ocr`, in the default suite) runs the real RapidOCR engine on
-  synthetic scanned pages.
+- `tests/test_ocr.py` and the blank-PDF fallback cases in `tests/test_pdf.py` (marked `ocr`, in
+  the default suite) run the real RapidOCR engine on synthetic scanned pages. Selectable-text PDF
+  fixtures use enough text to stay on the non-OCR extraction path.
 - `tests/e2e` runs Playwright against a live local server (`pytest -m e2e`), covering the full
   browser flow, mobile layout, theme persistence, dialogs and keyboard access.
 - CI (`.github/workflows/ci.yml`) runs ruff, the unit suite on Python 3.12 and 3.13, the e2e
