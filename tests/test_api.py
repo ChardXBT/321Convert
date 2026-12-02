@@ -87,7 +87,7 @@ def test_legacy_document_conversions(client):
         (
             "pdf_to_docx",
             "d.pdf",
-            samples.pdf_text(["hi"]),
+            samples.pdf_text(["hi selectable text"]),
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         ),
         ("create_csv_from_excel", "d.xlsx", samples.xlsx(), "text/csv"),
