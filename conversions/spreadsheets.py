@@ -12,7 +12,7 @@ from core.errors import ConversionError
 from core.runner import ConversionResult
 from core.uploads import read_text
 
-_NUMERIC_VALUE = re.compile(r"^[-+]?\d+([.,]\d+)?$")
+_NUMERIC_VALUE = re.compile(r"^[-+]?\d+([.,]\d+)?([eE][-+]?\d+)?$")
 _INT_VALUE = re.compile(r"^[-+]?\d+$")
 _FLOAT_VALUE = re.compile(r"^[-+]?(\d*\.\d+|\d+\.\d*)$")
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
@@ -37,7 +37,7 @@ def format_cell(value) -> str:
     if isinstance(value, date):
         return value.isoformat()
     if isinstance(value, time):
-        return value.strftime("%H:%M:%S")
+        return value.isoformat()
     return str(value)
 
 
