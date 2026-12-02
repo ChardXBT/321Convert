@@ -293,15 +293,16 @@ Normal offline production-shaped entry point, using the Procfile arguments with 
 # All service probes passed; health stayed stable.
 ```
 
-After adding the benchmark harness:
+After adding the benchmark harness, the same checks passed with `44 files already formatted` and
+`328 passed, 2 skipped, 16 deselected in 20.51s`. Final-tree verification after adding this report:
 
 ```sh
 .venv/bin/ruff check .
 # All checks passed!
 .venv/bin/ruff format --check .
-# 44 files already formatted
+# 45 files already formatted
 .venv/bin/pytest -q
-# 328 passed, 2 skipped, 16 deselected in 20.51s
+# 328 passed, 2 skipped, 16 deselected in 20.37s
 ```
 
 The two skipped tests are spawn-platform tests that do not run on this Linux forkserver host.
