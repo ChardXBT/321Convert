@@ -58,6 +58,18 @@ def _has_alpha(image) -> bool:
     return image.mode in _ALPHA_MODES or (image.mode == "P" and "transparency" in image.info)
 
 
+def _registered_formats(Image) -> list[str]:
+    """INPUT_FORMATS restricted to formats this Pillow actually registered.
+
+    pillow-heif is optional (see ``conversions._pillow``): without it "HEIF"
+    is absent from ``Image.OPEN`` and ``Image.open``'s explicit-format scan
+    raises ``KeyError`` -- even for AVIF files, which Pillow reads natively --
+    instead of reporting the image as unreadable.
+    """
+    Image.init()
+    return [name for name in INPUT_FORMATS if name in Image.OPEN]
+
+
 def _to_8bit_l(image):
     """Scale an I;16 / I / F image to 8-bit L."""
     from PIL import ImageOps
@@ -187,10 +199,16 @@ def convert(input_path: Path, output_path: Path, options: dict) -> ConversionRes
     stem = options.get("_stem", "")
     notes = []
 
+    if ext not in {"pdf", "ico"}:
+        Image.init()
+        if _pillow_format(ext) not in Image.SAVE:
+            raise ConversionError(f"{ext.upper()} output is not available in this installation.")
+
     try:
-        with Image.open(input_path, formats=INPUT_FORMATS) as probe:
+        formats = _registered_formats(Image)
+        with Image.open(input_path, formats=formats) as probe:
             probe.verify()
-        image = Image.open(input_path, formats=INPUT_FORMATS)
+        image = Image.open(input_path, formats=formats)
     except (UnidentifiedImageError, OSError) as exc:
         raise ConversionError(_UNREADABLE) from exc
 
