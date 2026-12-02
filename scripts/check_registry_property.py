@@ -256,6 +256,15 @@ def ordinary_text(rng, length):
     return _TEXT_CORPUS[start : start + length]
 
 
+def with_text_edges(text):
+    chars = list(text)
+    if chars[0].isspace():
+        chars[0] = "A"
+    if chars[-1].isspace():
+        chars[-1] = "Z"
+    return "".join(chars)
+
+
 def string_value(rng, meta):
     mode = weighted_mode(
         rng,
@@ -281,6 +290,8 @@ def string_value(rng, meta):
     else:
         length = rng.randint(1, min(40, max_length))
     text = ordinary_text(rng, length)
+    if mode in {"max_length", "overlong"}:
+        text = with_text_edges(text)
     if mode == "whitespace_wrapped":
         text = f"  {text}  "
     return text, mode
