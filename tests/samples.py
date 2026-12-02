@@ -467,7 +467,7 @@ def pdf_encrypted(user_pw="userpw", owner_pw="ownerpw") -> io.BytesIO:
     from pypdf import PdfReader, PdfWriter
 
     writer = PdfWriter()
-    writer.append(PdfReader(io.BytesIO(pdf_text(["secret"]).getvalue())))
+    writer.append(PdfReader(io.BytesIO(pdf_text(["secret selectable text"]).getvalue())))
     writer.encrypt(user_password=user_pw, owner_password=owner_pw)
     buffer = io.BytesIO()
     writer.write(buffer)

@@ -169,13 +169,20 @@ debugging.
 
 ```powershell
 ruff check . ; ruff format --check .
-pytest -q                 # unit, API and security tests (fast, in-process conversions)
+python scripts/test_fast.py  # small deterministic smoke tier for fast local feedback
+pytest -q                    # unit, API and security tests (in-process conversions)
 playwright install chromium
-pytest -m e2e -q          # browser tests against a live local server
+pytest -m e2e -q             # browser tests against a live local server
 python scripts/capture_screenshots.py [--base-url URL]   # refresh docs/screenshots
 ```
 
-CI runs the same steps on Python 3.12 and 3.13, a Gunicorn smoke test that boots the exact
+`python scripts/test_fast.py` runs the fast-marked pytest checks and the Node frontend state
+tests in parallel with `PYTHONHASHSEED=1`, bytecode writes off, conversion isolation forced inline
+and third-party pytest plugin autoload off. Output is grouped in a fixed order after both finish.
+It is a smoke tier only: `pytest -q` remains the full default suite, and `pytest -m e2e -q`
+remains the browser suite.
+
+CI runs the same full steps on Python 3.12 and 3.13, a Gunicorn smoke test that boots the exact
 production command and converts files through it, and `pip-audit`; Dependabot keeps
 dependencies current. The design is documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
