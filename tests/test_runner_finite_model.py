@@ -12,6 +12,7 @@ from scripts.check_runner_finite_model import (
     Outcome,
     Phase,
     done_state,
+    enabled_actions,
     enumerate_model,
     initial_state,
     model_errors,
@@ -63,6 +64,18 @@ def test_busy_wait_expiry_never_occupies_a_slot():
     state = step((WAITING,), Action(ActionKind.WAIT_EXPIRED, 0), capacity=1)
     assert state[0] == done_state(Outcome.BUSY)
     assert slots_held(state) == 0
+
+
+def test_running_and_cleanup_have_no_progress_bypass():
+    states, _ = enumerate_model(clients=3, capacity=2)
+    terminal_kinds = {ActionKind.WORKER_RESULT, ActionKind.TIMEOUT}
+    for state in states:
+        for client, local in enumerate(state):
+            kinds = {action.kind for action in enabled_actions(state, 2) if action.client == client}
+            if local.phase is Phase.RUNNING:
+                assert kinds == terminal_kinds
+            elif local.phase is Phase.CLEANUP:
+                assert kinds == {ActionKind.RELEASE}
 
 
 def test_starvation_counterexample_prefix_and_cycle_are_valid():

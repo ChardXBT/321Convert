@@ -111,6 +111,17 @@ verifies:
 All four configurations report `violations=0`. These are ordinary safety properties of
 the finite state table. They are not, by themselves, a proof of the Python implementation.
 
+## Conditional progress
+
+The enumeration also has no progress bypass: in every reachable state, a `running` client
+has only the terminal worker-result/timeout actions, and a `cleanup` client has only
+`release`. Therefore, if each request thread is eventually scheduled while it has an
+enabled transition, and the modeled result-or-timeout event occurs, an acquired request
+must reach cleanup and then release. An unrestricted scheduler can defer those transitions
+forever, which is why scheduling and OS behavior are explicit assumptions rather than
+implementation guarantees. This conditional progress result is only about releasing an
+already-acquired slot; it does not imply that a waiting requester will ever win acquisition.
+
 ## Scheduling fairness
 
 The model's scheduler is nondeterministic: when several actions are enabled, any one may
