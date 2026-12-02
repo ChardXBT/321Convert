@@ -148,7 +148,8 @@ test("unsupported files never enter the conversion queue", () => {
 });
 
 test("the target select is locked while a row is in flight; a forced change is ignored", async () => {
-    const {elements, xhrs} = createHarness({registry: REGISTRY});
+    const {context, elements, xhrs} = createHarness({registry: REGISTRY});
+    const {created, revoked} = trackObjectUrls(context);
     addFile(elements, file("pic.png"));
     const row = elements.fileList.children[0];
     const select = () => row.querySelector("select");
@@ -180,12 +181,15 @@ test("the target select is locked while a row is in flight; a forced change is i
     assert.equal(row.dataset.status, "done");
     assert.equal(xhrs[0].data.fields.target, target, "the request kept the original target");
     assert.equal(select().disabled, false, "settled rows unlock their target");
+    assert.equal(created.length, 1);
+    assert.deepEqual(revoked, []);
 
     // Changing a done row's target still resets it to ready (base behaviour).
     select().value = "png";
     select().dispatch("change", {});
     assert.equal(row.dataset.status, "ready");
     assert.equal(row.querySelector("a.download-button"), null);
+    assert.deepEqual(revoked, created, "target change releases the superseded result URL");
 });
 
 for (const action of ["clear all", "remove row"]) {
