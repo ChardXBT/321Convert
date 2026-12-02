@@ -61,8 +61,8 @@ The 20 option slots are: `quality` on 5 pairs, `max_dimension` on 11, `sheet_nam
 The route definitions and legacy mapping are `app.py:182-230` and `app.py:63-69`.
 Automatic Flask `HEAD`/`OPTIONS` behavior is part of the observable surface even though only the
 semantic methods are listed here. POST requests are passed through the same-origin and rate-limit
-hook before routing, so a cross-origin POST can receive 403 even when the path or method would
-otherwise be invalid.
+hook before endpoint dispatch/error responses, so a cross-origin POST can receive 403 even when the
+path or method would otherwise be invalid.
 
 | Route | Methods | Request contract | Success contract | Real callers found in the repository |
 | --- | --- | --- | --- | --- |
@@ -454,6 +454,27 @@ PORT=8124 /tmp/321convert-i38-venv/bin/gunicorn --workers 1 --threads 4 --timeou
   --limit-request-line 4094 --limit-request-fields 50 --access-logfile - \
   --access-logformat '%(h)s "%(r)s" %(s)s %(b)s %(M)sms' app:app
 # exact Procfile/Gunicorn command locally; /health 200 and POST /api/convert 200 with same JPEG bytes/hash
+```
+
+Final verification after adding this inventory and its regression fixtures:
+
+```sh
+/tmp/321convert-i38-venv/bin/ruff check .
+# All checks passed! (exit 0)
+
+/tmp/321convert-i38-venv/bin/ruff format --check .
+# 45 files already formatted (exit 0)
+
+/tmp/321convert-i38-venv/bin/pytest -q
+# 337 passed, 2 skipped, 16 deselected in 20.51s
+
+/tmp/321convert-i38-venv/bin/pytest -q tests/test_public_api_inventory.py
+# 9 passed in 0.49s
+
+PORT=8124 /tmp/321convert-i38-venv/bin/python app.py
+# local normal dev entry point; /health 200, /api/formats 200 at 2578 bytes,
+# POST /api/convert png->jpg 200, 290 bytes, image/jpeg,
+# SHA-256 97425c5919040a626a91eaf340e48318b3da07aea2b3a80ac636b7b730a397f5
 ```
 
 The 2 baseline skips are platform-specific spawn idle-worker tests on this forkserver Linux host;
