@@ -50,14 +50,22 @@ def test_docker_timeout_fails_run_with_clear_error(monkeypatch):
 
 def test_docker_timeout_fires_for_slow_child(monkeypatch):
     real_check_output = subprocess.check_output
+    real_popen = subprocess.Popen
     slow_command = [sys.executable, "-c", "import time; time.sleep(10)"]
     calls = {}
+    processes = []
 
     def fake_slow_check_output(command, **kwargs):
         calls["timeout"] = kwargs.get("timeout")
         return real_check_output(slow_command, **kwargs)
 
+    def recording_popen(*args, **kwargs):
+        process = real_popen(*args, **kwargs)
+        processes.append(process)
+        return process
+
     monkeypatch.setattr(smoke_service.subprocess, "check_output", fake_slow_check_output)
+    monkeypatch.setattr(smoke_service.subprocess, "Popen", recording_popen)
     monkeypatch.setattr(smoke_service, "DOCKER_COMMAND_TIMEOUT_SECONDS", 0.05)
 
     started = time.monotonic()
@@ -67,6 +75,8 @@ def test_docker_timeout_fires_for_slow_child(monkeypatch):
 
     assert calls["timeout"] == 0.05
     assert elapsed < 5
+    assert len(processes) == 1
+    assert processes[0].poll() is not None
 
 
 def test_docker_nonzero_exit_is_not_rewritten(monkeypatch):
