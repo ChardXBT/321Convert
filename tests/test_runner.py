@@ -260,6 +260,29 @@ def test_run_process_send_retry_failure_cleans_both_workers(monkeypatch):
         worker.result_conn.close.assert_called()
 
 
+def test_take_idle_discards_dead_worker(monkeypatch):
+    """A dead pre-spawned worker is closed, joined and replaced by a fresh
+    one -- the restart path for the idle slot."""
+    dead = _mock_worker()
+    dead.proc.is_alive.return_value = False
+    fresh = _mock_worker()
+    fresh.result_conn.poll.return_value = True
+    fresh.result_conn.recv.return_value = {
+        "ok": True,
+        "result": {"path": "out.jpg", "extension": "jpg"},
+    }
+    monkeypatch.setattr(runner, "_IDLE", dead)
+    monkeypatch.setattr(runner, "_start_worker", lambda: fresh)
+
+    result = runner._run_process("image", "jpg", "in.png", "out.jpg", {})
+
+    assert result.extension == "jpg"
+    dead.job_conn.close.assert_called_once()
+    dead.result_conn.close.assert_called_once()
+    dead.proc.join.assert_called_once_with(1)
+    fresh.proc.kill.assert_called_once()
+
+
 def test_run_process_poll_error_cleans_worker(monkeypatch, tmp_path):
     """A poll() failure must still kill and reap the child and close pipes."""
     from types import SimpleNamespace
