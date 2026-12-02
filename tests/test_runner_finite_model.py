@@ -1,0 +1,83 @@
+import pytest
+
+from scripts.check_runner_finite_model import (
+    DEFAULT_BOUNDS,
+    RUNNING,
+    STARVATION_CYCLE,
+    STARVATION_CYCLE_START,
+    STARVATION_PREFIX,
+    WAITING,
+    Action,
+    ActionKind,
+    Outcome,
+    Phase,
+    done_state,
+    enumerate_model,
+    initial_state,
+    model_errors,
+    run_trace,
+    slots_held,
+    step,
+)
+
+EXPECTED_SPACES = {
+    (2, 1): (119, 294),
+    (2, 2): (144, 384),
+    (3, 1): (1078, 3822),
+    (3, 2): (1603, 6237),
+}
+
+
+@pytest.mark.parametrize(("clients", "capacity"), DEFAULT_BOUNDS)
+def test_finite_model_state_space_and_safety(clients, capacity):
+    states, edges = enumerate_model(clients, capacity)
+    assert (len(states), len(edges)) == EXPECTED_SPACES[(clients, capacity)]
+    assert max(slots_held(state) for state in states) == capacity
+    assert model_errors(states, edges, capacity) == []
+
+
+@pytest.mark.parametrize("outcome", [Outcome.SUCCESS, Outcome.USER_ERROR, Outcome.CRASH])
+def test_collected_terminal_worker_result_releases_same_outcome(outcome):
+    state = step((RUNNING,), Action(ActionKind.WORKER_RESULT, 0, outcome), capacity=1)
+    assert state[0].phase is Phase.CLEANUP
+    assert state[0].outcome is outcome
+    assert slots_held(state) == 1
+
+    state = step(state, Action(ActionKind.RELEASE, 0), capacity=1)
+    assert state[0] == done_state(outcome)
+    assert slots_held(state) == 0
+
+
+def test_timeout_enters_cleanup_then_releases_slot():
+    state = step((RUNNING,), Action(ActionKind.TIMEOUT, 0), capacity=1)
+    assert state[0].phase is Phase.CLEANUP
+    assert state[0].outcome is Outcome.TIMEOUT
+    assert slots_held(state) == 1
+
+    state = step(state, Action(ActionKind.RELEASE, 0), capacity=1)
+    assert state[0] == done_state(Outcome.TIMEOUT)
+    assert slots_held(state) == 0
+
+
+def test_busy_wait_expiry_never_occupies_a_slot():
+    state = step((WAITING,), Action(ActionKind.WAIT_EXPIRED, 0), capacity=1)
+    assert state[0] == done_state(Outcome.BUSY)
+    assert slots_held(state) == 0
+
+
+def test_starvation_counterexample_prefix_and_cycle_are_valid():
+    prefix_states = run_trace(initial_state(2), STARVATION_PREFIX, capacity=1)
+    assert prefix_states[-1] == STARVATION_CYCLE_START
+
+    cycle_states = run_trace(STARVATION_CYCLE_START, STARVATION_CYCLE, capacity=1)
+    assert cycle_states[-1] == STARVATION_CYCLE_START
+    assert len(STARVATION_CYCLE) == 8
+    assert not any(action.kind is ActionKind.ACQUIRE and action.client == 0 for action in STARVATION_CYCLE)
+
+    def count_actions(kind, client):
+        return sum(action.kind is kind and action.client == client for action in STARVATION_CYCLE)
+
+    assert count_actions(ActionKind.WAIT_EXPIRED, 0) == 1
+    assert count_actions(ActionKind.TIMEOUT, 1) == 1
+    assert count_actions(ActionKind.RELEASE, 1) == 1
+    assert count_actions(ActionKind.ACQUIRE, 1) == 1
