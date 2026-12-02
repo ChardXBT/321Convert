@@ -434,3 +434,24 @@ def test_csv_to_xlsx_edge_values_and_duplicates(tmp_path):
     assert rows[1] == rows[2] == ("007", 0, "café Ω")
     assert rows[3] == ("id", "1234567890123456789", "你好")
     assert rows[4] == ("negative", -2.5, "−")
+
+
+def test_csv_to_xlsx_cell_cap_boundary(tmp_path, monkeypatch):
+    input_path = tmp_path / "in.csv"
+    input_path.write_text("a,b\n1,2\n", encoding="utf-8")
+
+    monkeypatch.setattr(config, "MAX_SPREADSHEET_CELLS", 4)
+    csv_to_xlsx(input_path, tmp_path / "exact.xlsx", {})
+    assert load_workbook(tmp_path / "exact.xlsx").active.max_row == 2
+
+    monkeypatch.setattr(config, "MAX_SPREADSHEET_CELLS", 3)
+    with pytest.raises(ConversionError, match="too many cells"):
+        csv_to_xlsx(input_path, tmp_path / "over.xlsx", {})
+
+
+def test_csv_to_xlsx_oversize_field_is_a_conversion_error(tmp_path):
+    input_path = tmp_path / "in.csv"
+    input_path.write_text("h\n" + "x" * (csv.field_size_limit() + 1), encoding="utf-8")
+
+    with pytest.raises(ConversionError, match="could not be read"):
+        csv_to_xlsx(input_path, tmp_path / "out.xlsx", {})
