@@ -1,12 +1,15 @@
 """Regression tests for conversion exception reporting."""
 
+import io
 import logging
+import zipfile
 from types import SimpleNamespace
 
 import pytest
 
 from conversions import documents, pdf
 from core.errors import ConversionError
+from tests import samples
 
 
 def _one_record(caplog, logger_name):
@@ -153,3 +156,55 @@ def test_pdf_page_text_error_logged_and_page_falls_back_to_empty(monkeypatch, tm
     assert "page=1" in record.message
     assert "error_type=RuntimeError" in record.message
     assert "synthetic extraction failure" not in record.message
+
+
+def _malformed_optional_style_docx() -> io.BytesIO:
+    from docx import Document
+    from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_COLOR_INDEX
+    from docx.shared import Inches, RGBColor
+
+    document = Document()
+    paragraph = document.add_paragraph()
+    run = paragraph.add_run("badly styled")
+    run.font.color.rgb = RGBColor(0x01, 0x02, 0x03)
+    run.font.highlight_color = WD_COLOR_INDEX.YELLOW
+    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    paragraph.paragraph_format.left_indent = Inches(1)
+    cell = document.add_table(rows=1, cols=1).cell(0, 0)
+    cell.width = Inches(2)
+    cell.text = "cell text"
+    source = io.BytesIO()
+    document.save(source)
+
+    replacements = (
+        ('<w:color w:val="010203"/>', "<w:color/>"),
+        ('<w:highlight w:val="yellow"/>', '<w:highlight w:val="not-a-highlight"/>'),
+        ('<w:jc w:val="center"/>', '<w:jc w:val="sideways"/>'),
+        ('<w:ind w:left="1440"/>', '<w:ind w:left="bad"/>'),
+        ('<w:tcW w:type="dxa" w:w="2880"/>', '<w:tcW w:type="dxa"/>'),
+    )
+    output = io.BytesIO()
+    with (
+        zipfile.ZipFile(io.BytesIO(source.getvalue())) as zin,
+        zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as zout,
+    ):
+        for info in zin.infolist():
+            payload = zin.read(info.filename)
+            if info.filename == "word/document.xml":
+                xml = payload.decode()
+                for old, new in replacements:
+                    assert old in xml
+                    xml = xml.replace(old, new)
+                payload = xml.encode()
+            zout.writestr(info, payload)
+    output.seek(0)
+    return output
+
+
+def test_docx_malformed_optional_style_markup_still_converts(client):
+    response = samples.convert(client, "malformed.docx", _malformed_optional_style_docx(), "html")
+
+    assert response.status_code == 200
+    body = response.data.decode()
+    assert "badly styled" in body
+    assert "cell text" in body

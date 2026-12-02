@@ -1,6 +1,7 @@
 """PDF input conversions: pdf -> txt/docx (pypdf) and pdf -> png/jpg
 (pypdfium2 rasterisation)."""
 
+import logging
 import math
 import re
 import time
@@ -12,6 +13,8 @@ import conversions
 from core import config
 from core.errors import ConversionError
 from core.runner import ConversionResult
+
+logger = logging.getLogger(__name__)
 
 _IMAGE_FORMATS = ["JPEG", "PNG", "TIFF", "JPEG2000", "BMP", "GIF", "WEBP"]
 
@@ -28,7 +31,11 @@ def _open(path: Path):
     if reader.is_encrypted:
         try:
             unlocked = reader.decrypt("")
-        except Exception:
+        except Exception as exc:
+            logger.warning(
+                "pdf empty-password decryption failed; treating as password-protected error_type=%s",
+                type(exc).__name__,
+            )
             unlocked = 0
         if not unlocked:
             raise ConversionError("This PDF is password-protected. Remove the password and try again.")
@@ -43,10 +50,15 @@ def _open(path: Path):
     return reader
 
 
-def _page_text(page) -> str:
+def _page_text(page, page_number: int | None = None) -> str:
     try:
         text = page.extract_text() or ""
-    except Exception:
+    except Exception as exc:
+        logger.warning(
+            "pdf text extraction failed page=%s; treating page as empty error_type=%s",
+            page_number if page_number is not None else "unknown",
+            type(exc).__name__,
+        )
         return ""
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     return "\n".join(line.rstrip() for line in text.split("\n"))
@@ -122,7 +134,7 @@ def _scanned_indices(page_texts: list[str]) -> list[int]:
 
 def to_txt(input_path: Path, output_path: Path, options: dict) -> ConversionResult:
     reader = _open(input_path)
-    pages = [_page_text(page) for page in reader.pages]
+    pages = [_page_text(page, page_number) for page_number, page in enumerate(reader.pages, start=1)]
     notes = []
     for index, text in _ocr_pages(input_path, _scanned_indices(pages), notes).items():
         pages[index] = text
@@ -190,7 +202,7 @@ def to_docx(input_path: Path, output_path: Path, options: dict) -> ConversionRes
         pass
 
     notes = []
-    page_texts = [_page_text(page) for page in reader.pages]
+    page_texts = [_page_text(page, page_number) for page_number, page in enumerate(reader.pages, start=1)]
     for index, text in _ocr_pages(input_path, _scanned_indices(page_texts), notes).items():
         page_texts[index] = text
     any_text = any(text.strip() for text in page_texts)
