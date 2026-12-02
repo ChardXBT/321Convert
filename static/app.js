@@ -59,7 +59,7 @@
 
     const extOf = (name) => {
         const dot = name.lastIndexOf(".");
-        return dot < 0 ? "" : name.slice(dot + 1).toLowerCase();
+        return dot <= 0 ? "" : name.slice(dot + 1).toLowerCase();
     };
 
     const stemOf = (name) => {
@@ -350,11 +350,12 @@
             const ext = extOf(file.name);
             const family = familyFor(ext);
             const oversized = file.size > MAX_BYTES;
-            const reason = oversized
-                ? `Larger than ${REGISTRY.max_upload_mb} MB.`
-                : family
+            const formatReason = ext
+                ? family
                   ? ""
-                  : `.${ext || "?"} files can't be converted here.`;
+                  : `Files of type .${ext} are not supported.`
+                : "The file has no extension.";
+            const reason = oversized ? `Larger than ${REGISTRY.max_upload_mb} MB.` : formatReason;
             const row = newFileRow({
                 id: nextId++,
                 file,
