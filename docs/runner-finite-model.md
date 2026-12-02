@@ -28,6 +28,13 @@ the model is concerned with terminal disposition and slot ownership, not diagnos
 The send-failure retry and spawn-platform idle-worker cache are outside this first-pass
 boundary. `inline` isolation is a test mode and is also outside the model.
 
+Parent-side collection failures that are not decoded child outcomes — for example an
+`OSError` raised by `poll` or an unexpected exception while constructing the result — are
+also outside the outcome taxonomy. They are exceptional runner failures, not worker
+terminal results. The implementation structure still reaches the slot-release `finally`;
+an existing edge test verifies worker cleanup for a `poll` `OSError`, but this model does
+not classify every parent-side exception type.
+
 ## State space and transition table
 
 A global state is one local state for each of a fixed number of independent requesters,
@@ -109,7 +116,9 @@ verifies:
 6. **Action locality:** each edge changes only the requester named by the action.
 
 All four configurations report `violations=0`. These are ordinary safety properties of
-the finite state table. They are not, by themselves, a proof of the Python implementation.
+the finite state table. The checker validates internal consistency of that hand-written
+abstraction; it is not extracted mechanically from CPython or `core/runner.py`, so it is
+not independent proof of the Python implementation.
 
 ## Conditional progress
 
@@ -125,12 +134,20 @@ already-acquired slot; it does not imply that a waiting requester will ever win 
 ## Scheduling fairness
 
 The model's scheduler is nondeterministic: when several actions are enabled, any one may
-happen next. That matches the part of the implementation contract that matters here.
-CPython 3.12's `threading.Semaphore.acquire` documentation says that, when several
-threads are blocked, release wakes one but the implementation may pick one at random and
-the wake order must not be relied on. A woken thread also has to re-enter the condition
-lock before it can decrement the semaphore, so another thread can barge in first. There
-is no FIFO or anti-starvation promise.
+happen next. This is deliberately a coarse abstraction of semaphore waiting, not an exact
+model of every CPython waiter state: it does not distinguish a newly arriving caller, a
+blocked caller that has not been notified, and a notified caller racing to re-enter the
+condition lock. Safety conclusions are therefore model-local rather than direct semaphore
+implementation proofs, while any liveness counterexample must still correspond to a
+realizable race.
+
+The displayed race is realizable. CPython 3.12's `threading.Semaphore.acquire`
+documentation says that, when several threads are blocked, release wakes one but the
+implementation may pick one at random and the wake order must not be relied on. A woken
+thread also has to re-enter the condition lock before it can decrement the semaphore, so
+another thread can barge in first. Even FIFO notification would not be anti-barging: the
+later competitor in the counterexample can win the condition lock before the already
+notified victim. There is no FIFO or anti-starvation promise.
 
 Ignoring the excluded OS scheduling latency, `BUSY_WAIT_SECONDS` still bounds each
 individual acquisition attempt: a caller that loses the race eventually receives
@@ -176,10 +193,19 @@ Nevertheless requester 0 never acquires a slot: after each release, requester 1 
 arrive, and acquire before requester 0's notified acquisition wins the semaphore condition
 lock. The victim's outcome is repeated `busy`, not a stuck acquire call.
 
-The cycle is minimal for this state table and this timeout-release starvation shape. Two
-requesters and one slot are the smallest bounds with contention. Returning to the same
-cycle boundary requires three victim actions (`wait_expired`, `reset`, `arrive`) and five
-competitor actions (`timeout`, `release`, `reset`, `arrive`, `acquire`), for eight total.
+The raw untimed graph also has the shorter five-action cycle `timeout[1]`, `release[1]`,
+`reset[1]`, `arrive[1]`, `acquire[1]`, with requester 0 simply remaining `waiting`. That is
+a valid unrestricted-scheduler artifact, but it shows indefinite deferral of the victim's
+bounded-wait expiration/thread progress; it is not the stronger repeated-`busy` shape
+above, in which every victim attempt terminates and re-enters.
+
+For that repeated-`busy` shape, the eight-action cycle is minimal. The shape requires that
+requester 0 never acquires, requester 0 wait-expires at least once, and requester 1 times
+out, releases, and acquires again. The regression test exhaustively searches the two-client
+one-slot graph with those necessary conditions and finds no closed walk of length seven or
+less; length eight is witnessed by the cycle above. Structurally, returning to the same
+boundary requires three victim actions (`wait_expired`, `reset`, `arrive`) and five
+competitor actions (`timeout`, `release`, `reset`, `arrive`, `acquire`).
 
 This is a **fairness/liveness counterexample**, not an ordinary correctness violation:
 the documented contract already allows a busy caller to receive 503. It shows that correct
@@ -204,5 +230,6 @@ are removed. Those are either excluded OS behaviors or the separate file-cleanup
 
 The checker prints the exact state/edge/action counts, zero violations, and the fairness
 counterexample. The regression tests cover the exact enumerated counts, each worker
-terminal outcome, timeout release, busy-without-slot behavior, and validity of the
-counterexample prefix and cycle.
+terminal outcome, timeout release, busy-without-slot behavior, validity of both the
+repeated-`busy` and deferred-wait cycles, and exhaustive absence of a shorter repeated-`busy`
+cycle.
