@@ -274,6 +274,11 @@ real conversions succeed before a deploy can rely on them.
 
 ## Tests
 
+- `python scripts/test_fast.py` is the fast feedback tier. It runs the `fast` pytest marker over
+  explicit API, registry, security and worker-protocol files in parallel with the Node frontend
+  state tests, then prints their captured output in a fixed order. The pytest child uses a fixed
+  hash seed, disables bytecode writes and third-party plugin autoload, and forces inline conversion
+  isolation. This tier is additive and does not replace the full suite.
 - `pytest` unit and API tests run with `CONVERSION_ISOLATION=inline` for speed; `tests/test_runner.py`
   exercises `process` mode (success, timeout kill, crash isolation, busy 503, idle-worker
   lifecycle on spawn platforms).
