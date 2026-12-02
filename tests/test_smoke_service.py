@@ -1,4 +1,6 @@
 import subprocess
+import sys
+import time
 
 import pytest
 
@@ -44,6 +46,27 @@ def test_docker_timeout_fails_run_with_clear_error(monkeypatch):
     assert str(smoke_service.DOCKER_COMMAND_TIMEOUT_SECONDS) in message
     assert "smoke-container" in message
     assert "/sys/fs/cgroup/memory.max" in message
+
+
+def test_docker_timeout_fires_for_slow_child(monkeypatch):
+    real_check_output = subprocess.check_output
+    slow_command = [sys.executable, "-c", "import time; time.sleep(10)"]
+    calls = {}
+
+    def fake_slow_check_output(command, **kwargs):
+        calls["timeout"] = kwargs.get("timeout")
+        return real_check_output(slow_command, **kwargs)
+
+    monkeypatch.setattr(smoke_service.subprocess, "check_output", fake_slow_check_output)
+    monkeypatch.setattr(smoke_service, "DOCKER_COMMAND_TIMEOUT_SECONDS", 0.05)
+
+    started = time.monotonic()
+    with pytest.raises(RuntimeError, match="docker command timed out"):
+        smoke_service.docker("smoke-container", "top", "-eo", "pid,args")
+    elapsed = time.monotonic() - started
+
+    assert calls["timeout"] == 0.05
+    assert elapsed < 5
 
 
 def test_docker_nonzero_exit_is_not_rewritten(monkeypatch):
