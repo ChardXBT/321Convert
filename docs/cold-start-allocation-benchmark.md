@@ -14,6 +14,7 @@ This report records the offline reverification requested in issue #31. It is a f
   ```
 
 - Full benchmark result: exit 0, wall 287.248 s, harness peak RSS 179,672 KiB, 416/416 artifacts validated, 0 conversion failures.
+- Raw repeated measurements are preserved in `docs/cold-start-allocation-benchmark.json` (793,567 bytes); the Markdown tables below are medians/aggregates from that artifact.
 - Repetitions: bare-Python launch n=7; import probes n=7; server starts n=5; in-process route repeats n=25 per route/mode; conversion cold medians n=3 and warm medians n=5 for every one of the 26 registry destinations.
 - Controls: generated fixture files only; loopback-only servers; `CONVERSION_ISOLATION` was set explicitly to `inline` or `process` for each measurement. Benchmark children used `PYTHONDONTWRITEBYTECODE=1`, a controlled local difference noted in the JSON; the normal-entry-point smoke run below did not use that override.
 - Related-work boundary: open PR #44/issue #37 measures throughput/energy and explicitly leaves startup-layer analysis to this issue. Open PR #56/issue #34 now covers dependency footprint, import surface, absent-backend behavior, and optional-dependency questions (including the fact that preload excludes OCR); this report therefore records only the allocation facts needed for startup cost and does not propose dependency removal. Open PR #55/issue #32 covers worker interruption protocol tests, and open PR #43/issue #35 covers test ordering; neither is application cold-start work.
