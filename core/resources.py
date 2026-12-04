@@ -20,7 +20,7 @@ def memory_limit() -> int | None:
         Path("/sys/fs/cgroup/memory/memory.limit_in_bytes"),
     ):
         try:
-            value = int(path.read_text().strip())
+            value = int(path.read_text(encoding="utf-8").strip())
         except (OSError, ValueError):
             continue
         if 0 < value < 1 << 60:
@@ -52,7 +52,7 @@ def limit_memory() -> None:
     import resource
 
     data_bytes = 0
-    for line in Path("/proc/self/status").read_text().splitlines():
+    for line in Path("/proc/self/status").read_text(encoding="utf-8").splitlines():
         if line.startswith("VmData:"):
             data_bytes = int(line.split()[1]) * 1024
             break
