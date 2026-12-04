@@ -12,7 +12,7 @@ from core.errors import ConversionError
 from core.runner import ConversionResult
 from core.uploads import read_text
 
-_NUMERIC_VALUE = re.compile(r"^[-+]?\d+([.,]\d+)?$")
+_NUMERIC_VALUE = re.compile(r"^[-+]?\d+([.,]\d+)?([eE][-+]?\d+)?$")
 _INT_VALUE = re.compile(r"^[-+]?\d+$")
 _FLOAT_VALUE = re.compile(r"^[-+]?(\d*\.\d+|\d+\.\d*)$")
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
@@ -37,7 +37,7 @@ def format_cell(value) -> str:
     if isinstance(value, date):
         return value.isoformat()
     if isinstance(value, time):
-        return value.strftime("%H:%M:%S")
+        return value.isoformat()
     return str(value)
 
 
@@ -196,24 +196,32 @@ def csv_to_xlsx(input_path: Path, output_path: Path, options: dict) -> Conversio
     workbook = Workbook(write_only=True)
     worksheet = workbook.create_sheet(title="Sheet1")
     cells = 0
-    for row in csv.reader(io.StringIO(text), dialect):
-        cells += len(row)
-        if cells > config.MAX_SPREADSHEET_CELLS:
-            workbook.close()
-            raise ConversionError("The spreadsheet contains too many cells.")
-        out = []
-        for raw in row:
-            value, is_text = _csv_value(raw)
-            if is_text:
-                # Store literal text even when it starts with "=" so a
-                # formula-looking CSV field cannot execute in Excel. openpyxl
-                # infers "f" for "=..." on assignment; the data_type override
-                # written afterwards is what round-trips as a string.
-                cell = WriteOnlyCell(worksheet, value=str(value))
-                cell.data_type = "s"
-                out.append(cell)
-            else:
-                out.append(value)
-        worksheet.append(out)
+    try:
+        for row in csv.reader(io.StringIO(text), dialect):
+            cells += len(row)
+            if cells > config.MAX_SPREADSHEET_CELLS:
+                worksheet.close()
+                workbook.close()
+                raise ConversionError("The spreadsheet contains too many cells.")
+            out = []
+            for raw in row:
+                value, is_text = _csv_value(raw)
+                if is_text:
+                    # Store literal text even when it starts with "=" so a
+                    # formula-looking CSV field cannot execute in Excel. openpyxl
+                    # infers "f" for "=..." on assignment; the data_type override
+                    # written afterwards is what round-trips as a string.
+                    cell = WriteOnlyCell(worksheet, value=str(value))
+                    cell.data_type = "s"
+                    out.append(cell)
+                else:
+                    out.append(value)
+            worksheet.append(out)
+    except csv.Error as exc:
+        worksheet.close()
+        workbook.close()
+        raise ConversionError(
+            "The CSV file could not be read. It may be damaged or contain an oversized field."
+        ) from exc
     workbook.save(str(output_path))
     return ConversionResult(str(output_path), "xlsx", [])
