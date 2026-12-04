@@ -158,6 +158,46 @@ def test_pdf_page_text_error_logged_and_page_falls_back_to_empty(monkeypatch, tm
     assert "synthetic extraction failure" not in record.message
 
 
+def test_pdf_page_images_error_logged_and_page_falls_back_to_no_images(monkeypatch, tmp_path, caplog):
+    class PartiallyBrokenImages:
+        def __iter__(self):
+            yield SimpleNamespace(data=b"partial image bytes")
+            raise RuntimeError("synthetic image inventory failure")
+
+    class BrokenImagesPage:
+        def extract_text(self):
+            return "selectable text on the page"
+
+        @property
+        def images(self):
+            return PartiallyBrokenImages()
+
+    class FakeReader:
+        is_encrypted = False
+        metadata = None
+        pages = [BrokenImagesPage()]
+
+    monkeypatch.setattr("pypdf.PdfReader", lambda _path: FakeReader())
+    input_path = tmp_path / "broken-images.pdf"
+    input_path.write_bytes(b"%PDF-not-really-a-pdf")
+    output_path = tmp_path / "out.docx"
+
+    with caplog.at_level(logging.WARNING, logger="conversions.pdf"):
+        result = pdf.to_docx(input_path, output_path, {})
+
+    assert result.path == str(output_path)
+    from docx import Document
+
+    document = Document(output_path)
+    assert "selectable text on the page" in "\n".join(paragraph.text for paragraph in document.paragraphs)
+    assert len(document.inline_shapes) == 0
+    record = _one_record(caplog, "conversions.pdf")
+    assert "pdf image extraction failed" in record.message
+    assert "page=1" in record.message
+    assert "error_type=RuntimeError" in record.message
+    assert "synthetic image inventory failure" not in record.message
+
+
 def _malformed_optional_style_docx() -> io.BytesIO:
     from docx import Document
     from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_COLOR_INDEX
