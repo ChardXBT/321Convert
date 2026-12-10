@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -254,6 +255,28 @@ def test_mobile_no_horizontal_overflow(server, page, console_errors, sample_file
     assert box["height"] >= 40
 
 
+@contextmanager
+def _expect_file_chooser_opened(page):
+    if page.context.browser.browser_type.name != "chromium":
+        with page.expect_file_chooser():
+            yield
+        return
+
+    session = page.context.new_cdp_session(page)
+    session.send("Page.enable")
+    session.send("Page.setInterceptFileChooserDialog", {"enabled": True})
+    opened = []
+    session.on("Page.fileChooserOpened", lambda event: opened.append(event))
+    try:
+        yield
+        deadline = time.monotonic() + 30
+        while not opened and time.monotonic() < deadline:
+            page.wait_for_timeout(10)
+        assert opened, "keyboard activation did not open the file chooser"
+    finally:
+        session.send("Page.setInterceptFileChooserDialog", {"enabled": False})
+
+
 def test_keyboard_reaches_drop_zone(server, page, console_errors):
     page.goto(server)
     page.locator("body").click(position={"x": 5, "y": 5})
@@ -262,7 +285,7 @@ def test_keyboard_reaches_drop_zone(server, page, console_errors):
         if page.evaluate("document.activeElement.id") == "dropZone":
             break
     assert page.evaluate("document.activeElement.id") == "dropZone"
-    with page.expect_file_chooser():
+    with _expect_file_chooser_opened(page):
         page.keyboard.press("Enter")
 
 
