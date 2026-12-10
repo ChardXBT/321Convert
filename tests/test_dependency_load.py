@@ -125,3 +125,16 @@ def test_missing_required_backend_is_crash_contract(tmp_path):
     row = _probe_json("absent", "pypdf", "pdf", "txt", str(pdf_in))[0]
     assert row["outcome"] == "crashed", row
     assert row["error_type"] == "ModuleNotFoundError", row
+
+
+def test_measure_probe_text_to_html_is_import_light(tmp_path):
+    """The measurement probe itself records the durable structural fact that
+    text->html stays on the standard library. No timing or RSS threshold is
+    asserted: those are measurements, not budgets."""
+    text_in = _write(tmp_path / "in.txt", samples.text().read())
+    row = _probe_json("measure", "text", "html", str(text_in))[0]
+    assert row["outcome"] == "success", row
+    assert row["before"]["third_party_roots"] == [], row
+    assert row["third_party_roots_added"] == [], row
+    assert row["watched_added"] == [], row
+    assert row["elapsed_ms"] >= 0, row
