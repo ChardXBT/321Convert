@@ -256,6 +256,7 @@ def edge_errors(edge: Edge, capacity: int) -> list[str]:
 
 
 def model_errors(states: frozenset[State], edges: tuple[Edge, ...], capacity: int) -> list[str]:
+    _validate_non_negative_integer("capacity", capacity)
     errors = []
     for state in states:
         errors.extend(state_errors(state, capacity))

@@ -57,6 +57,12 @@ def test_model_bounds_must_be_nonnegative_integers(clients, capacity):
         enumerate_model(clients, capacity)
 
 
+@pytest.mark.parametrize("capacity", [-1, None, 1.5, True])
+def test_model_error_capacity_must_be_nonnegative_integer(capacity):
+    with pytest.raises(ValueError, match="capacity must be a non-negative integer"):
+        model_errors(frozenset(), (), capacity)
+
+
 @pytest.mark.parametrize(
     ("clients", "capacity", "expected"),
     [
