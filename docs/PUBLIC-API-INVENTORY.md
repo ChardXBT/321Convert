@@ -18,19 +18,27 @@ Read before the baseline:
 
 - Merged PR #13 (`modernize`, merge commit `a5fdac034110b7c822464299874f2092acd02812`) created
   the unified registry/API/UI and deliberately kept legacy `/convert` and `/document/convert` aliases.
-- Merged PR #28 (`431ec61b0e43d6fe06f2e65cff994ea0734608f9`) is the current head and contains the
+- Merged PR #28 (`431ec61b0e43d6fe06f2e65cff994ea0734608f9`) was the baseline head and contains the
   2026-11-17 readiness fixes; it did not redesign these public contracts.
-- Open PR #41 for issue #29 covers the finite registry/option parity boundary and the specific
+- PR #41 for issue #29 covered the finite registry/option parity boundary and the specific
   baseline defect that image-to-text OCR accepted but did not honor `max_dimension`. Its report says
-  the branch head is `991c0685285a021f25b3c6d8a66478696ffd3325`, baseline `328 passed, 2 skipped,
+  the branch head was `991c0685285a021f25b3c6d8a66478696ffd3325`, baseline `328 passed, 2 skipped,
   16 deselected`, post-fix `335 passed, 2 skipped, 16 deselected`, and post-fix OCR sizes `(16, 8)`.
-  That PR is open and unmerged, so this inventory records the baseline defect as covered there and
-  does not duplicate that fix or claim that boundary.
-- Open issue #39 covers a separate one-million-iteration seeded pure-registry property run.
-- Open issue #40 covers CLI/web/worker parity; it had no comments or evidence when read. This report
-  is limited to inventory/compatibility evidence and does not claim CLI/web/worker parity.
-- Open issue #33 covers converter-glue simplification. This report proposes compatibility-oriented
+  That PR was open when this inventory was first written but closed unmerged on 2026-12-04;
+  issue #29 remains open. This inventory records the baseline defect and does not duplicate that fix
+  or claim that boundary.
+- Open issue #39 / draft PR #46 covers a separate one-million-iteration seeded pure-registry property run.
+- Open issue #40 / draft PR #54 covers CLI/web/worker parity. That draft also corrects the hardcoded
+  HEIC quality help text identified below; until it merges, the drift remains part of this baseline.
+  This report is limited to inventory/compatibility evidence and does not claim CLI/web/worker parity.
+- Open issue #33 / draft PR #58 covers converter-glue simplification, including single-sourcing the
+  private family-option applicability derivation. This report proposes compatibility-oriented
   contract consolidation only; it does not implement or claim a converter-glue reduction.
+- Review update on 2026-12-10: the default branch advanced from the inventory baseline to
+  `9c5435055aa92877531bcbf3d48d44ddc23b0d77` through merged PR #62. That diff changed internal
+  exception reporting in `conversions/documents.py` and `conversions/pdf.py` and added
+  `tests/test_exception_reporting.py`; it did not change the route inventory, registry counts,
+  environment names, deployment files, or public response contracts inventoried here.
 
 ## Snapshot counts
 
@@ -49,7 +57,7 @@ Observed from the baseline with the commands in the evidence appendix:
 | Public conversion option declarations | 4 |
 | Applicable family/output option slots | 20 |
 | Application environment values in `core/config.py` | 34 |
-| Additional application/platform environment values (`RENDER_GIT_COMMIT`, `PORT`, `PYTHON_VERSION`) | 3 |
+| Additional application/platform/runtime environment values (`RENDER_GIT_COMMIT`, `PORT`, `PYTHON_VERSION`, `TMPDIR`) | 4 |
 | Runtime/operational configuration files inventoried | 10 |
 | Explicit feature/mode flags (`CONVERSION_ISOLATION`, `TRUST_PROXY`) | 2 |
 
@@ -66,14 +74,14 @@ path or method would otherwise be invalid.
 
 | Route | Methods | Request contract | Success contract | Real callers found in the repository |
 | --- | --- | --- | --- | --- |
-| `/` | GET | none | HTML UI; embeds `registry.describe()` as JSON in `<script id="registry">`; `Cache-Control: no-store` | browsers; `templates/index.html`; tests |
-| `/static/<path:filename>` | GET | path; optional cache-busting query `v` | static asset. With any `v`: `Cache-Control: public, max-age=31536000, immutable`; without it: `public, max-age=3600` | template links/scripts at `templates/index.html`; browser tests |
-| `/robots.txt` | GET | none | `text/plain`, body `User-agent: *\nAllow: /\n` | no first-party caller; external crawlers are implicit |
+| `/` | GET | none | HTML UI; embeds `registry.describe()` as JSON in `<script id="registry">`; `Cache-Control: no-store` | browser users are implicit; e2e browser tests (`templates/index.html` is the response template, not a caller) |
+| `/static/<path:filename>` | GET | path; optional cache-busting query `v` | static asset. With any non-empty `v`: `Cache-Control: public, max-age=31536000, immutable`; without it, or with an empty `v=`: `public, max-age=3600` | template links/scripts at `templates/index.html`; browser tests |
+| `/robots.txt` | GET | none | `text/plain`, body `User-agent: *\nAllow: /\n` | e2e browser test; external crawlers are implicit |
 | `/health` | GET | none | `200 {"status":"ok","version":"<7 chars or dev>"}`; `503 {"status":"degraded"}` if a temporary file cannot be created | Render `healthCheckPath` in `render.yaml`; `scripts/smoke_service.py`; e2e server startup; direct probe |
-| `/api/formats` | GET | none | JSON object `{"max_upload_mb","accept","families","options"}` | documented for direct API callers in `README.md`; tests. The first-party UI uses the embedded copy in `/`, not this endpoint |
+| `/api/formats` | GET | none | JSON object `{"max_upload_mb","accept","families","options"}` | tests are the only executable first-party callers found. `README.md` documents the endpoint but is not a caller; the first-party UI uses the embedded copy in `/`, not this endpoint |
 | `/api/convert` | POST | multipart `file`, `target`; conditional option fields below | converted bytes as attachment; see success headers below | first-party UI `static/app.js`; `scripts/smoke_service.py`; tests |
-| `/convert` | POST | multipart field literally named `image`, `output_format`; same conversion options. Despite the route/field names, any supported input family is accepted if the target is valid | same as `/api/convert` | legacy compatibility tests; README says it still works. No first-party production UI/smoke caller |
-| `/document/convert` | POST | multipart `file`, `conversion_type` | same as `/api/convert`; `conversion_type` selects an implied target | legacy compatibility tests; README says it still works. No first-party production UI/smoke caller |
+| `/convert` | POST | multipart field literally named `image`, `output_format`; same conversion options. Despite the route/field names, any supported input family is accepted if the target is valid | same as `/api/convert` | legacy compatibility tests are the only executable first-party callers found; external legacy callers are unknown. No first-party production UI/smoke caller |
+| `/document/convert` | POST | multipart `file`, `conversion_type` | same as `/api/convert`; `conversion_type` selects an implied target | legacy compatibility tests are the only executable first-party callers found; external legacy callers are unknown. No first-party production UI/smoke caller |
 
 Legacy `conversion_type` aliases are exactly:
 
@@ -131,6 +139,7 @@ Successful conversion responses also carry:
 - `Content-Disposition: attachment` with a sanitized filename, RFC 5987 encoding when needed, and
   a `-converted` suffix when input and output extensions are the same.
 - `X-Conversion-Notes` containing a JSON array; `[]` when there are no notes.
+- `Content-Length` with the exact byte length of the buffered result.
 - `Expires` from Flask's `max_age=0`, while `Cache-Control: no-store` is the controlling cache
   directive.
 
@@ -170,7 +179,7 @@ Option declarations and validation contract:
 | Option | Type and constraint | Default | Applicable pairs | Validation edge evidence |
 | --- | --- | --- | --- | --- |
 | `quality` | int 1..100 | 82 | `image->jpg`, `image->webp`, `image->avif`, `image->heic`, `pdf->jpg` | `1` and `100` accepted; `0`, `101`, and nonnumeric values rejected with 400 validation; omitted/blank becomes 82 |
-| `max_dimension` | int 16..10000 | none/omitted | every `image` output, including `txt` | `16` accepted; `10001` rejected. Baseline `image->txt` ignores it; open PR #41 covers that defect |
+| `max_dimension` | int 16..10000 | none/omitted | every `image` output, including `txt` | `16` accepted; `10001` rejected. Baseline `image->txt` accepts but ignores it; PR #41 covered that defect before closing unmerged, and issue #29 remains open |
 | `sheet_name` | string, control characters stripped, max 100 | none/omitted | `spreadsheet->csv`, `spreadsheet->pdf` | over-length strings truncate to 100; control characters are stripped |
 | `title` | string, control characters stripped, max 120 | source stem in converter | `text->html`, `markdown->html` | control characters are stripped; blank is omitted |
 
@@ -231,6 +240,7 @@ by children. None of these values is a secret.
 | `RENDER_GIT_COMMIT` | unset -> `dev` | platform-provided | truncated to 7 chars as `APP_VERSION`; returned by `/health` and shown in footer |
 | `PORT` | 5000 for `python app.py` | platform-provided | direct dev server port; Gunicorn 27 also uses `PORT` for its default bind |
 | `PYTHON_VERSION` | none in app | 3.12.16 | Render runtime selection only |
+| `TMPDIR` | platform temp dir, usually `/tmp` | unset | Python `tempfile` selects upload/conversion directories and the `/health` writability probe location; multiprocessing's forkserver also places its Unix socket there. A long `TMPDIR` can make process conversion fail with `OSError: AF_UNIX path too long` even though ordinary temporary files still work |
 
 Operational configuration files inventoried (key runtime entries: `render.yaml:1-25`, `Procfile:1`,
 `gunicorn.conf.py:1-17`): `render.yaml`, `Procfile`, `gunicorn.conf.py`,
@@ -258,7 +268,8 @@ Important configuration relationships:
   safety fallback, not an accidental drift defect.
 - CI smoke passes different environment values deliberately (for example `MAX_CONCURRENT_CONVERSIONS=2`
   and `PYTHONHASHSEED` matrix entries) to exercise behavior; those are test-harness inputs, not extra
-  public application options.
+  public application options. `.github/Dockerfile.smoke` also sets `PORT=8000`, `PYTHONUNBUFFERED=1`,
+  and `PYTHONDONTWRITEBYTECODE=1` inside the disposable smoke image.
 
 ## Redundant-concept count
 
@@ -278,16 +289,20 @@ Distinct mechanisms that merely share a value (for example Flask `MAX_CONTENT_LE
 | Hardcoded copies of the 4 public option controls in `templates/index.html` | 4 | implementation duplication; consolidation can be non-breaking |
 | Hardcoded copies of the same 4 option element mappings in `static/app.js` | 4 | implementation duplication; consolidation can be non-breaking |
 | Registry JSON exposed both as `/api/formats` and embedded in `/` | 1 | two transports for different callers; removing either is breaking or costly |
+| Descriptor `accept` list copies the extension inventory already exposed per family in the same JSON | 1 | derived transport convenience; removal is breaking |
+| Family-level option `options` unions copy pairwise option applicability already exposed in the same JSON | 1 | derived transport convenience; removal is breaking; single-source implementation can be non-breaking |
 | Integer-MiB public representation of a byte-precision upload limit | 1 | lossy unit conversion; additive exact-bytes field can be non-breaking |
 | Separate `max_upload_mb` derivation passed to the template in addition to registry JSON | 1 | implementation duplication; consolidation can be non-breaking |
 | Render values semantically duplicating core defaults | 5 | configuration duplication; removal requires owner deployment verification |
 | Duplicate copy of the production Gunicorn command (`render.yaml` copy beyond `Procfile`) | 1 | configuration duplication; single-sourcing requires owner deployment verification |
 | Duplicate OCR model preparation in build and startup fallback | 1 | intentional safety redundancy; preserve unless owner changes deploy readiness policy |
-| **Total** | **33** | count of representations, not count of defects |
+| **Total** | **35** | count of representations, not count of defects |
 
-Thus "33" is not a claim that 33 behaviors should be removed. Under the task requirement to preserve
+Thus "35" is not a claim that 35 behaviors should be removed. Under the task requirement to preserve
 all external behavior, the compatibility aliases and intentional safety fallback remain part of the
-supported contract.
+supported contract. The count covers public spellings, controls, transports, and configuration copies.
+It does not count implementation-only adapters such as `conversions.CONVERTERS` keys or
+`_applies_to_family`; issue #33 / draft PR #58 addresses one such private derivation separately.
 
 ## Three highest-value findings
 
@@ -306,9 +321,10 @@ Real callers and observable contract:
   `/api/convert` (`static/app.js:445-454`).
 - Drift is already observable in text: the registry says `quality` applies to HEIC output, while the
   template help says only "JPG, WebP and AVIF". This is a UI copy inconsistency, not a server-side
-  validation failure. More importantly, the quality control's hardcoded `value="82"` is never empty,
-  so the browser always submits it when applicable; changing only the registry default would not
-  change the first-party UI's effective default.
+  validation failure. Open draft PR #54 corrects that specific copy as part of issue #40; it is
+  unmerged at review time. More importantly, the quality control's hardcoded `value="82"` is never
+  empty, so the browser always submits it when applicable; changing only the registry default would
+  not change the first-party UI's effective default.
 - Count: 8 redundant implementation representations (4 template controls + 4 JavaScript mappings).
 
 Smallest-contract proposal: keep the public option wire format unchanged and make the registry the
@@ -412,8 +428,8 @@ Owner-only breaking options, explicitly not recommended or implemented here:
 - remove or change `/convert`, `/document/convert`, `image`, `output_format`, or `conversion_type`
   (including tightening legacy names so they require their named input family);
 - remove input spelling aliases such as `jpeg` or `markdown`;
-- remove or rename `max_upload_mb` or any environment value, or replace silent numeric/mode
-  fallback with startup validation errors;
+- remove or rename `max_upload_mb`, the descriptor `accept` list, per-family option unions, or any
+  environment value, or replace silent numeric/mode fallback with startup validation errors;
 - remove one of the deployment configuration files or the intentional OCR startup fallback;
 - change the success response from a direct binary attachment to a JSON envelope or signed URL.
 
@@ -480,6 +496,51 @@ PORT=8124 /tmp/321convert-i38-venv/bin/python app.py
 The 2 baseline skips are platform-specific spawn idle-worker tests on this forkserver Linux host;
 the 16 deselected tests are opt-in browser e2e tests. No live deployment, external account, secret,
 or paid endpoint was accessed.
+
+Independent review supplement, 2026-12-10, after rebasing the inventory onto default-branch commit
+`9c5435055aa92877531bcbf3d48d44ddc23b0d77` and expanding the regression fixtures to cover the
+descriptor copies, exact legacy target-selector mismatch behavior, response `Content-Length`, and
+empty cache-buster semantics. The review environment used `/tmp/321convert-i67-venv`; `TMPDIR=/tmp`
+was required because the fleet-default temporary path is long enough to make multiprocessing's
+forkserver socket exceed the Linux `AF_UNIX` path limit:
+
+```sh
+git ls-remote origin refs/heads/master
+# 9c5435055aa92877531bcbf3d48d44ddc23b0d77 refs/heads/master
+
+TMPDIR=/tmp /tmp/321convert-i67-venv/bin/pytest -q  # on master baseline
+# 337 passed, 2 skipped, 16 deselected
+
+TMPDIR=/tmp /tmp/321convert-i67-venv/bin/pytest -q  # on this rebased inventory branch
+# 349 passed, 2 skipped, 16 deselected in 20.57s
+
+TMPDIR=/tmp /tmp/321convert-i67-venv/bin/pytest -q tests/test_public_api_inventory.py
+# 12 passed in 0.86s
+
+/tmp/321convert-i67-venv/bin/ruff check .
+# All checks passed! (exit 0)
+
+/tmp/321convert-i67-venv/bin/ruff format --check .
+# 46 files already formatted (exit 0)
+
+PORT=8171 TMPDIR=/tmp /tmp/321convert-i67-venv/bin/python app.py
+# local normal dev entry point; /health 200, /api/formats 200 at 2578 bytes,
+# POST /api/convert png->jpg 200, 287 bytes, image/jpeg, Content-Length: 287,
+# SHA-256 eefef265a0b428e2ad38f4639468c972bddf399a748e8bc5a22035d47e01cd50
+
+PORT=8172 TMPDIR=/tmp /tmp/321convert-i67-venv/bin/gunicorn --workers 1 --threads 4 --timeout 150 \
+  --graceful-timeout 30 --max-requests 1000 --max-requests-jitter 100 \
+  --limit-request-line 4094 --limit-request-fields 50 --access-logfile - \
+  --access-logformat '%(h)s "%(r)s" %(s)s %(b)s %(M)sms' app:app
+# exact Procfile/Gunicorn command locally; /health 200 and POST /api/convert 200
+# with the same 287 JPEG bytes/hash; clean TERM shutdown
+
+TMPDIR=/tmp /tmp/321convert-i67-venv/bin/pytest -m e2e -q
+# 15 passed, 1 failed, 351 deselected in 37.64s; the only failure was the pre-existing
+# chromium flake tests/e2e/test_ui.py::test_keyboard_reaches_drop_zone waiting for
+# Page.expect_file_chooser. The same failure is tracked in open issue #79 and is not
+# caused by this documentation/test-inventory diff.
+```
 
 ## Unverified / owner-gated
 
