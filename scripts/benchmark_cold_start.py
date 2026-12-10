@@ -29,9 +29,25 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = Path(__file__).resolve()
 KIB = 1024
+SCHEMA = "321convert-cold-start-benchmark-v2"
 IMAGE_EXTS = {"jpg", "png", "webp", "gif", "bmp", "tiff", "avif", "heic", "ico"}
 ZIPY_EXTS = {"zip", "docx", "xlsx"}
 TEXT_EXTS = {"txt", "csv", "html"}
+CONVERSION_RESOURCE_ENV_VARS = (
+    "CONVERSION_ISOLATION",
+    "CONVERSION_TIMEOUT",
+    "CONVERSION_MEMORY_BYTES",
+    "MAX_CONCURRENT_CONVERSIONS",
+    "BUSY_WAIT_SECONDS",
+    "OCR_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "OMP_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+    "VECLIB_MAXIMUM_THREADS",
+    "MALLOC_ARENA_MAX",
+    "MALLOC_MMAP_THRESHOLD_",
+)
 
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -1192,6 +1208,155 @@ def measure_conversions(args, tempdir: Path) -> dict:
     }
 
 
+def meminfo_totals(path: Path | None = None) -> dict:
+    """Read total RAM and swap from Linux meminfo without failing off Linux."""
+    path = path or Path("/proc/meminfo")
+    totals = {"total_ram_bytes": None, "total_swap_bytes": None}
+    fields = {"MemTotal": "total_ram_bytes", "SwapTotal": "total_swap_bytes"}
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return totals
+    for line in lines:
+        key, _, rest = line.partition(":")
+        if key not in fields:
+            continue
+        parts = rest.split()
+        if len(parts) < 2 or parts[1].lower() != "kb":
+            continue
+        try:
+            totals[fields[key]] = int(parts[0]) * KIB
+        except ValueError:
+            continue
+    return totals
+
+
+def _cgroup_directory(root: Path, cgroup_path: str) -> Path:
+    parts = [part for part in cgroup_path.split("/") if part not in {"", ".", ".."}]
+    return root.joinpath(*parts) if parts else root
+
+
+def _cgroup_text(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return None
+
+
+def _cgroup_bytes_value(path: Path) -> dict:
+    raw = _cgroup_text(path)
+    if raw is None or raw == "max":
+        return {"raw": raw, "bytes": None}
+    try:
+        return {"raw": raw, "bytes": int(raw)}
+    except ValueError:
+        return {"raw": raw, "bytes": None}
+
+
+def _cgroup_key_values(path: Path) -> dict:
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return {}
+    values = {}
+    for line in lines:
+        parts = line.split()
+        if len(parts) != 2:
+            continue
+        try:
+            values[parts[0]] = int(parts[1])
+        except ValueError:
+            continue
+    return values
+
+
+def _cgroup_int(path: Path) -> int | None:
+    raw = _cgroup_text(path)
+    if raw is None:
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        return None
+
+
+def _record_cgroup_bytes(info: dict, directory: Path, pairs: tuple[tuple[str, str], ...]) -> None:
+    for key, filename in pairs:
+        value = _cgroup_bytes_value(directory / filename)
+        info[f"{key}_raw"] = value["raw"]
+        info[f"{key}_bytes"] = value["bytes"]
+
+
+def cgroup_memory_info(cgroup_root: Path | None = None, proc_cgroup_path: Path | None = None) -> dict:
+    """Capture the process memory cgroup state for v2 or v1 when Linux exposes it."""
+    cgroup_root = cgroup_root or Path("/sys/fs/cgroup")
+    proc_cgroup_path = proc_cgroup_path or Path("/proc/self/cgroup")
+    try:
+        lines = proc_cgroup_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return {
+            "version": None,
+            "path": None,
+            "available": False,
+            "error": "cgroup membership unreadable",
+        }
+
+    v2_path = None
+    v1_path = None
+    for line in lines:
+        fields = line.strip().split(":", 2)
+        if len(fields) != 3:
+            continue
+        hierarchy, controllers, path = fields
+        if hierarchy == "0" and controllers == "":
+            v2_path = path
+        elif "memory" in controllers.split(","):
+            v1_path = path
+
+    if v2_path is not None:
+        directory = _cgroup_directory(cgroup_root, v2_path)
+        info = {"version": 2, "path": v2_path, "available": directory.is_dir()}
+        if not info["available"]:
+            return info
+        _record_cgroup_bytes(
+            info,
+            directory,
+            (
+                ("memory_max", "memory.max"),
+                ("memory_current", "memory.current"),
+                ("memory_peak", "memory.peak"),
+                ("memory_swap_max", "memory.swap.max"),
+                ("memory_swap_current", "memory.swap.current"),
+            ),
+        )
+        info["events"] = _cgroup_key_values(directory / "memory.events")
+        info["stat"] = _cgroup_key_values(directory / "memory.stat")
+        return info
+
+    if v1_path is not None:
+        directory = _cgroup_directory(cgroup_root / "memory", v1_path)
+        info = {"version": 1, "path": v1_path, "available": directory.is_dir()}
+        if not info["available"]:
+            return info
+        _record_cgroup_bytes(
+            info,
+            directory,
+            (
+                ("memory_limit", "memory.limit_in_bytes"),
+                ("memory_usage", "memory.usage_in_bytes"),
+                ("memory_max_usage", "memory.max_usage_in_bytes"),
+                ("memory_memsw_limit", "memory.memsw.limit_in_bytes"),
+                ("memory_memsw_usage", "memory.memsw.usage_in_bytes"),
+            ),
+        )
+        info["failcnt"] = _cgroup_int(directory / "memory.failcnt")
+        info["oom_control"] = _cgroup_key_values(directory / "memory.oom_control")
+        info["stat"] = _cgroup_key_values(directory / "memory.stat")
+        return info
+
+    return {"version": None, "path": None, "available": False, "error": "no memory cgroup entry"}
+
+
 def package_versions() -> dict:
     from importlib import metadata
 
@@ -1209,6 +1374,7 @@ def package_versions() -> dict:
         "Markdown",
         "rapidocr",
         "onnxruntime",
+        "numpy",
         "pytest",
     ]
     result = {}
@@ -1229,6 +1395,8 @@ def environment_info() -> dict:
                 break
     except OSError:
         pass
+    memory = meminfo_totals()
+    memory["cgroup"] = cgroup_memory_info()
     return {
         "platform": platform.platform(),
         "machine": platform.machine(),
@@ -1236,6 +1404,10 @@ def environment_info() -> dict:
         "python_executable": sys.executable,
         "cpu_count": os.cpu_count(),
         "cpu_model_or_part": cpu_model,
+        "memory": memory,
+        "conversion_resource_environment": {
+            name: os.environ.get(name) for name in CONVERSION_RESOURCE_ENV_VARS
+        },
         "package_versions": package_versions(),
         "environment_controls": {
             "PYTHONDONTWRITEBYTECODE": "1 in benchmark children",
@@ -1253,7 +1425,7 @@ def orchestrate(args) -> dict:
     with tempfile.TemporaryDirectory(prefix="321convert-coldbench-") as temp:
         tempdir = Path(temp)
         evidence = {
-            "schema": "321convert-cold-start-benchmark-v1",
+            "schema": SCHEMA,
             "created_unix": time.time(),
             "git_head_at_start": git_head(),
             "environment": environment_info(),
