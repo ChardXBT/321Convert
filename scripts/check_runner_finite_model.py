@@ -85,6 +85,11 @@ STARVATION_DEFERRED_CYCLE = (
 )
 
 
+def _validate_non_negative_integer(name: str, value: int) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{name} must be a non-negative integer")
+
+
 def cleanup_state(outcome: Outcome) -> LocalState:
     return LocalState(Phase.CLEANUP, outcome)
 
@@ -94,6 +99,7 @@ def done_state(outcome: Outcome) -> LocalState:
 
 
 def initial_state(clients: int) -> State:
+    _validate_non_negative_integer("clients", clients)
     return (IDLE,) * clients
 
 
@@ -102,6 +108,7 @@ def slots_held(state: State) -> int:
 
 
 def enabled_actions(state: State, capacity: int) -> tuple[Action, ...]:
+    _validate_non_negative_integer("capacity", capacity)
     actions = []
     held = slots_held(state)
     for client, local in enumerate(state):

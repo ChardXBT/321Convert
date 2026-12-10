@@ -39,6 +39,50 @@ def test_finite_model_state_space_and_safety(clients, capacity):
     assert model_errors(states, edges, capacity) == []
 
 
+@pytest.mark.parametrize(
+    ("clients", "capacity"),
+    [
+        (-1, 1),
+        (2, -1),
+        (None, 1),
+        (2, None),
+        (1.5, 1),
+        (2, 1.5),
+        (True, 1),
+        (2, True),
+    ],
+)
+def test_model_bounds_must_be_nonnegative_integers(clients, capacity):
+    with pytest.raises(ValueError, match="non-negative integer"):
+        enumerate_model(clients, capacity)
+
+
+@pytest.mark.parametrize(
+    ("clients", "capacity", "expected"),
+    [
+        (0, 1, (1, 0)),
+        (2, 0, (9, 18)),
+    ],
+)
+def test_zero_bounds_are_explicit_degenerate_spaces(clients, capacity, expected):
+    states, edges = enumerate_model(clients, capacity)
+    assert (len(states), len(edges)) == expected
+    assert model_errors(states, edges, capacity) == []
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        Action(ActionKind.RELEASE, 0),
+        Action(ActionKind.TIMEOUT, 0),
+        Action(ActionKind.WORKER_RESULT, 0, Outcome.SUCCESS),
+    ],
+)
+def test_out_of_order_terminal_actions_are_rejected(action):
+    with pytest.raises(ValueError, match="disabled action"):
+        step((WAITING,), action, capacity=1)
+
+
 @pytest.mark.parametrize("outcome", [Outcome.SUCCESS, Outcome.USER_ERROR, Outcome.CRASH])
 def test_collected_terminal_worker_result_releases_same_outcome(outcome):
     state = step((RUNNING,), Action(ActionKind.WORKER_RESULT, 0, outcome), capacity=1)
