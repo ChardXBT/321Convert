@@ -94,6 +94,18 @@ def test_registry_property_zero_iterations_are_reported_exactly():
     assert result["stopped_reason"] == "completed"
 
 
+def test_registry_property_reports_injected_validation_mismatch(monkeypatch):
+    def broken_validate_options(_family_id, _output_ext, _form):
+        return {}
+
+    monkeypatch.setattr(checker.registry, "validate_options", broken_validate_options)
+    result = checker.run_property_check(seed=SEED, iterations=8, max_seconds=1.0)
+
+    assert result["mismatch_cases"] > 0
+    assert result["mismatch_events"] >= result["mismatch_cases"]
+    assert any("validation" in item for item in result["first_mismatches"])
+
+
 @pytest.mark.parametrize("iterations", [-1, -1000])
 def test_registry_property_negative_iterations_are_rejected(iterations):
     with pytest.raises(ValueError, match="iterations"):
