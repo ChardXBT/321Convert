@@ -1,14 +1,43 @@
-"""Sample file builders for the test suite. Every function returns BytesIO
-positioned at 0, holding a complete file."""
+"""Sample file builders for the test suite. Functions return BytesIO positioned
+at 0 with a complete file, except ``scanned_page`` which returns the source PIL
+image for tests that need to transform it first."""
 
 import io
 import struct
 import zlib
 from datetime import datetime
+from pathlib import Path
 
 
 def _bytes(data: bytes) -> io.BytesIO:
     return io.BytesIO(data)
+
+
+def _deterministic_zip(data: io.BytesIO) -> io.BytesIO:
+    """Return the same zip members with timestamps stripped.
+
+    Office builders otherwise embed wall-clock zip entry/core-property times,
+    which makes measurement fixtures differ byte-for-byte even when their
+    content is fixed.
+    """
+    import re
+    import zipfile
+
+    output = io.BytesIO()
+    data.seek(0)
+    with zipfile.ZipFile(data) as source, zipfile.ZipFile(output, "w") as archive:
+        for info in source.infolist():
+            payload = source.read(info.filename)
+            if info.filename == "docProps/core.xml":
+                for tag in (b"created", b"modified"):
+                    pattern = rb"(<dcterms:" + tag + rb"(?:\s[^>]*)?>)[^<]*(</dcterms:" + tag + rb">)"
+                    payload = re.sub(pattern, rb"\g<1>2024-01-01T00:00:00Z\g<2>", payload)
+            fixed = zipfile.ZipInfo(info.filename, date_time=(1980, 1, 1, 0, 0, 0))
+            fixed.compress_type = info.compress_type
+            fixed.external_attr = info.external_attr
+            archive.writestr(fixed, payload)
+    output.seek(0)
+    return output
 
 
 def png(size=(20, 10), mode="RGB", color=(200, 30, 40)) -> io.BytesIO:
@@ -16,6 +45,52 @@ def png(size=(20, 10), mode="RGB", color=(200, 30, 40)) -> io.BytesIO:
 
     buffer = io.BytesIO()
     Image.new(mode, size, color).save(buffer, "PNG")
+    buffer.seek(0)
+    return buffer
+
+
+SCANNED_FONT_PATH = Path(__file__).resolve().parent.parent / "conversions" / "fonts" / "DejaVuSans.ttf"
+SCANNED_LINES = [
+    "INVOICE TOTAL 1234 USD",
+    "Scanned document line two",
+    "Another row of text here",
+    "Reference number 987654",
+    "Final scanned line five",
+]
+
+
+def scanned_page():
+    """One deterministic synthetic scanned page as a PIL image."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    image = Image.new("RGB", (1240, 1754), "white")
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.truetype(str(SCANNED_FONT_PATH), 30)
+    for index, line in enumerate(SCANNED_LINES):
+        draw.text((80, 120 + index * 80), line, fill="black", font=font)
+    return image
+
+
+def scanned_png() -> io.BytesIO:
+    buffer = io.BytesIO()
+    scanned_page().save(buffer, "PNG")
+    buffer.seek(0)
+    return buffer
+
+
+def scanned_pdf(pages: int = 1) -> io.BytesIO:
+    import time
+
+    images = [scanned_page() for _ in range(pages)]
+    buffer = io.BytesIO()
+    images[0].save(
+        buffer,
+        "PDF",
+        save_all=pages > 1,
+        append_images=images[1:],
+        creationDate=time.gmtime(0),
+        modDate=time.gmtime(0),
+    )
     buffer.seek(0)
     return buffer
 
@@ -252,6 +327,8 @@ def _xlsx_with(sheet_rows: dict) -> io.BytesIO:
     from openpyxl import Workbook
 
     workbook = Workbook()
+    workbook.properties.created = datetime(2024, 1, 1)
+    workbook.properties.modified = datetime(2024, 1, 1)
     first = True
     for name, rows in sheet_rows.items():
         sheet = workbook.active if first else workbook.create_sheet()
@@ -261,8 +338,7 @@ def _xlsx_with(sheet_rows: dict) -> io.BytesIO:
             sheet.append(row)
     buffer = io.BytesIO()
     workbook.save(buffer)
-    buffer.seek(0)
-    return buffer
+    return _deterministic_zip(buffer)
 
 
 def xlsx() -> io.BytesIO:
@@ -392,8 +468,7 @@ def docx() -> io.BytesIO:
     document.core_properties.title = "Doc Title"
     buffer = io.BytesIO()
     document.save(buffer)
-    buffer.seek(0)
-    return buffer
+    return _deterministic_zip(buffer)
 
 
 def damaged_docx() -> io.BytesIO:
@@ -414,7 +489,7 @@ def pdf_text(pages=None) -> io.BytesIO:
 
     pages = pages or ["first page text", "second page text"]
     buffer = io.BytesIO()
-    pdf = canvas.Canvas(buffer, pagesize=A4)
+    pdf = canvas.Canvas(buffer, pagesize=A4, invariant=True)
     for index, line in enumerate(pages):
         pdf.drawString(72, 720, line)
         if index < len(pages) - 1:
