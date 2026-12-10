@@ -46,6 +46,22 @@ def test_malformed_worker_messages_decode_to_crashed(monkeypatch, message):
         _run()
 
 
+def test_eof_after_poll_is_crashed(monkeypatch):
+    """A worker that exits without sending closes the pipe: poll() reports
+    readable, recv() raises EOFError -> ConversionCrashed, never a result."""
+    worker = runner._Worker(
+        proc=Mock(is_alive=Mock(return_value=True)),
+        job_conn=Mock(),
+        result_conn=Mock(),
+    )
+    worker.result_conn.poll.return_value = True
+    worker.result_conn.recv.side_effect = EOFError
+    monkeypatch.setattr(runner, "_take_idle", lambda: worker)
+    monkeypatch.setattr(runner, "_mp_context", lambda: SimpleNamespace(_name="forkserver"))
+    with pytest.raises(ConversionCrashed, match="EOFError"):
+        _run()
+
+
 def test_success_message_decodes_to_result(monkeypatch):
     _worker_with_message(
         monkeypatch,
