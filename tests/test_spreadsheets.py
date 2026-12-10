@@ -419,11 +419,7 @@ def test_csv_to_xlsx_edge_values_and_duplicates(tmp_path):
     input_path = tmp_path / "in.csv"
     output_path = tmp_path / "out.xlsx"
     input_path.write_text(
-        "label,number,unicode\n"
-        "007,0,café Ω\n"
-        "007,0,café Ω\n"
-        "id,1234567890123456789,你好\n"
-        "negative,-2.5,−\n",
+        "label,number,unicode\n007,0,café Ω\n007,0,café Ω\nid,1234567890123456789,你好\nnegative,-2.5,−\n",
         encoding="utf-8",
     )
 
@@ -455,3 +451,68 @@ def test_csv_to_xlsx_oversize_field_is_a_conversion_error(tmp_path):
 
     with pytest.raises(ConversionError, match="could not be read"):
         csv_to_xlsx(input_path, tmp_path / "out.xlsx", {})
+
+
+def test_csv_to_xlsx_scientific_notation_numbers(tmp_path):
+    input_path = tmp_path / "in.csv"
+    output_path = tmp_path / "out.xlsx"
+    input_path.write_text(
+        "value\n1e3\n-1e-05\n+2.5E-3\n0e0\n",
+        encoding="utf-8",
+    )
+
+    csv_to_xlsx(input_path, output_path, {})
+
+    cells = [row[0] for row in load_workbook(output_path).active.iter_rows(min_row=2, max_col=1)]
+    assert [cell.value for cell in cells] == [1000.0, -1e-05, 0.0025, 0.0]
+    assert all(cell.data_type == "n" for cell in cells)
+
+
+def test_csv_to_xlsx_scientific_notation_precision_and_range_stay_text(tmp_path):
+    input_path = tmp_path / "in.csv"
+    output_path = tmp_path / "out.xlsx"
+    input_path.write_text(
+        "value\n1234567890123456e0\n1e309\n1e-324\n00e2\n",
+        encoding="utf-8",
+    )
+
+    csv_to_xlsx(input_path, output_path, {})
+
+    rows = list(load_workbook(output_path).active.iter_rows(min_row=2, max_col=1, values_only=True))
+    assert [row[0] for row in rows] == [
+        "1234567890123456e0",
+        "1e309",
+        "1e-324",
+        "00e2",
+    ]
+
+
+@pytest.mark.parametrize("text", ["", "\n\n", ",,\n,,\n"])
+def test_csv_to_xlsx_empty_input_is_a_conversion_error(tmp_path, text):
+    input_path = tmp_path / "in.csv"
+    input_path.write_text(text, encoding="utf-8")
+
+    with pytest.raises(ConversionError, match="CSV file is empty"):
+        csv_to_xlsx(input_path, tmp_path / "out.xlsx", {})
+
+
+def test_csv_to_xlsx_illegal_character_is_a_conversion_error(tmp_path):
+    input_path = tmp_path / "in.csv"
+    input_path.write_text("value\nbad\x00text\n", encoding="utf-8")
+
+    with pytest.raises(ConversionError, match="characters Excel does not support"):
+        csv_to_xlsx(input_path, tmp_path / "out.xlsx", {})
+
+
+def test_csv_to_xlsx_excel_cell_length_boundary(tmp_path):
+    input_path = tmp_path / "in.csv"
+    input_path.write_text("value\n" + "x" * 32767 + "\n", encoding="utf-8")
+    exact_output = tmp_path / "exact.xlsx"
+
+    csv_to_xlsx(input_path, exact_output, {})
+
+    assert load_workbook(exact_output).active["A2"].value == "x" * 32767
+
+    input_path.write_text("value\n" + "x" * 32768 + "\n", encoding="utf-8")
+    with pytest.raises(ConversionError, match="32,767"):
+        csv_to_xlsx(input_path, tmp_path / "over.xlsx", {})
