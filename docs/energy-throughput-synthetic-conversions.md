@@ -329,10 +329,17 @@ Final-tree verification:
 .venv/bin/ruff format --check .
 # 47 files already formatted
 .venv/bin/pytest -q
-# 342 passed, 2 skipped, 16 deselected in 20.69s
+# 342 passed, 2 skipped, 16 deselected in 21.45s
 .venv/bin/pytest -m e2e -q
-# 16 passed, 344 deselected, 1 warning in 6.85s
+# first final-tree run: 16 passed, 344 deselected, 1 warning in 6.85s
 ```
+
+A repeat browser run on the rebased head exposed the intermittent pre-existing failure
+`tests/e2e/test_ui.py::test_keyboard_reaches_drop_zone[chromium]` (15 passed, 1 failed,
+344 deselected). The same test also failed in a clean `origin/master` archive without this
+pull request's files (15 passed, 1 failed, 339 deselected), after an earlier default-branch
+run had passed. It is therefore an intermittent baseline browser-test failure, not a new
+failure introduced by this diff; this report does not change frontend or browser-test code.
 
 The two skipped tests are spawn-platform tests that do not run on this Linux forkserver host.
 Browser end-to-end tests ran locally against the loopback test server. Docker/Render cgroup
