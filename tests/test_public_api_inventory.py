@@ -51,6 +51,23 @@ def test_registry_inventory_counts():
     assert option_slots == 20
 
 
+def test_accept_list_is_a_transport_copy_of_family_extensions():
+    described = registry.describe()
+    canonical = {f".{ext}" for family in registry.FAMILIES for ext in family.extensions}
+    assert set(described["accept"].split(",")) == canonical
+
+
+def test_family_option_unions_are_pairwise_applicability_copies():
+    described = {family["id"]: family for family in registry.describe()["families"]}
+    for family in registry.FAMILIES:
+        expected = [
+            option.id
+            for option in registry.OPTIONS
+            if any(option in registry.options_for(family.id, output) for output in family.outputs)
+        ]
+        assert described[family.id]["options"] == expected
+
+
 def test_success_conversion_response_header_contract(client):
     response = samples.convert(client, "inventory.png", samples.png(), "jpg", quality=82)
     assert response.status_code == 200
@@ -65,6 +82,7 @@ def test_success_conversion_response_header_contract(client):
     assert response.headers["Cross-Origin-Resource-Policy"] == "same-origin"
     assert response.headers["Cross-Origin-Opener-Policy"] == "same-origin"
     assert "Expires" in response.headers
+    assert int(response.headers["Content-Length"]) == len(response.data)
 
 
 def test_upload_size_descriptor_is_the_current_integer_mib_contract(monkeypatch):
@@ -123,6 +141,20 @@ def test_legacy_aliases_are_target_selectors_not_family_guards(client):
     )
     assert document_route.status_code == 200
     assert document_route.mimetype == "text/html"
+
+    mismatched_document_route = client.post(
+        "/document/convert",
+        data={"file": (samples.text(), "note.txt"), "conversion_type": "excel_to_pdf"},
+        content_type="multipart/form-data",
+    )
+    assert mismatched_document_route.status_code == 200
+    assert mismatched_document_route.mimetype == "application/pdf"
+
+
+def test_static_empty_cache_buster_uses_the_short_cache_inventory(client):
+    assert client.get("/static/app.js?v=1").headers["Cache-Control"] == "public, max-age=31536000, immutable"
+    assert client.get("/static/app.js?v=").headers["Cache-Control"] == "public, max-age=3600"
+    assert client.get("/static/app.js").headers["Cache-Control"] == "public, max-age=3600"
 
 
 def test_deployment_configuration_duplication_inventory():
