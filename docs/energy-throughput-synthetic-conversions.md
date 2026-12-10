@@ -30,10 +30,12 @@ and not a whole-system performance guarantee.
     launch, RSS, hashes, error parity, and startup feasibility.
   - #56 / issue #34, package footprint, startup imports, and optional-dependency impact.
   - #55 / issue #32, worker interruption and temporary-output cleanup.
-  Those boundaries remain distinct. This report does not analyze Flask startup, package size,
-  optional dependency removal, interruption cleanup, or sub-5 ms startup feasibility. It records
-  runner startup only enough to separate cold startup from steady-state work, then focuses on the
-  uncovered sequential warm-workload throughput/latency/output-parity tradeoff.
+  Those boundaries remain distinct but partly overlapping. In particular, #57 measures broad
+  small-fixture warm latency, process-child CPU/RSS, output bytes, and canonical parity across the
+  registry. It does not focus on sequential throughput per second or the high-frequency synthetic
+  image codec size/CPU tradeoff. This report therefore does not duplicate the broad startup matrix:
+  it records runner startup only enough to separate cold startup from steady-state work, then
+  focuses on the narrower sequential warm-throughput and codec/document workload comparison below.
 
 ## Environment and power-counter check
 
