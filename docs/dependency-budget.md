@@ -48,7 +48,7 @@ shrinks the union from 49 dists / 372.2 MiB to 32 dists / 106.4 MiB — the OCR
 closure adds ~266 MiB (~71% of the production footprint), mostly
 `onnxruntime` (64 MiB), `opencv-python-headless` (93 MB on disk), `numpy`
 (63 MB) and `rapidocr` itself (33 MB), net of dependencies shared with the
-non-OCR union (pillow, packaging, protobuf, ...). This is why
+non-OCR union. This is why
 `conversions.preload()` deliberately never imports the OCR engine stack
 (`rapidocr`, `onnxruntime` or `cv2`; see below) and why the pinned ONNX
 models (~10 MB, verified by `python -m conversions.ocr_models`) live outside
