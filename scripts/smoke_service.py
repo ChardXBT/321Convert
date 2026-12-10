@@ -93,8 +93,7 @@ def docker(container, *args):
         ).strip()
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(
-            "docker command timed out after "
-            f"{DOCKER_COMMAND_TIMEOUT_SECONDS} seconds: {exc.cmd!r}"
+            f"docker command timed out after {DOCKER_COMMAND_TIMEOUT_SECONDS} seconds: {exc.cmd!r}"
         ) from exc
 
 
