@@ -57,7 +57,7 @@ Observed from the baseline with the commands in the evidence appendix:
 | Public conversion option declarations | 4 |
 | Applicable family/output option slots | 20 |
 | Application environment values in `core/config.py` | 34 |
-| Additional application/platform/runtime environment values (`RENDER_GIT_COMMIT`, `PORT`, `PYTHON_VERSION`, `TMPDIR`) | 4 |
+| Additional application/platform/runtime environment values (`RENDER_GIT_COMMIT`, `PORT`, `PYTHON_VERSION`, `TMPDIR`, `TEMP`, `TMP`, `GUNICORN_CMD_ARGS`) | 7 |
 | Runtime/operational configuration files inventoried | 10 |
 | Explicit feature/mode flags (`CONVERSION_ISOLATION`, `TRUST_PROXY`) | 2 |
 
@@ -74,7 +74,7 @@ path or method would otherwise be invalid.
 
 | Route | Methods | Request contract | Success contract | Real callers found in the repository |
 | --- | --- | --- | --- | --- |
-| `/` | GET | none | HTML UI; embeds `registry.describe()` as JSON in `<script id="registry">`; `Cache-Control: no-store` | browser users are implicit; e2e browser tests (`templates/index.html` is the response template, not a caller) |
+| `/` | GET | none | HTML UI; embeds `registry.describe()` as JSON in `<script id="registry">`; `Cache-Control: no-store` | browser users are implicit; e2e browser tests; `scripts/capture_screenshots.py` (`templates/index.html` is the response template, not a caller) |
 | `/static/<path:filename>` | GET | path; optional cache-busting query `v` | static asset. With any non-empty `v`: `Cache-Control: public, max-age=31536000, immutable`; without it, or with an empty `v=`: `public, max-age=3600` | template links/scripts at `templates/index.html`; browser tests |
 | `/robots.txt` | GET | none | `text/plain`, body `User-agent: *\nAllow: /\n` | e2e browser test; external crawlers are implicit |
 | `/health` | GET | none | `200 {"status":"ok","version":"<7 chars or dev>"}`; `503 {"status":"degraded"}` if a temporary file cannot be created | Render `healthCheckPath` in `render.yaml`; `scripts/smoke_service.py`; e2e server startup; direct probe |
@@ -108,11 +108,12 @@ Request normalization and fixed request configuration:
   `MAX_FORM_PARTS` is not environment-configurable in the current contract.
 - The same-origin check rejects `Sec-Fetch-Site: cross-site`; when `Origin` is present its scheme
   must be HTTP/HTTPS and its netloc must exactly match the request host (`app.py:99-106`).
-- Every POST consumes the per-client rate-limit budget before validation/method handling, including
-  invalid posts. In the forced probes the first missing-file post returned 400 and consumed the only
-  configured slot; the second missing-file post returned 429. With the limit set to one, POSTing to
-  `/health` returned 405 first and 429 second; a cross-origin POST to `/health` returned 403 rather
-  than 405.
+- After passing the same-origin check, each not-already-limited POST appends/consumes one hit
+  before validation/method handling, including invalid posts. Cross-origin posts return 403 before
+  the limiter, and an already-limited client does not append another hit. In the forced probes the
+  first missing-file post returned 400 and consumed the only configured slot; the second missing-file
+  post returned 429. With the limit set to one, POSTing to `/health` returned 405 first and 429
+  second; a cross-origin POST to `/health` returned 403 rather than 405.
 
 ## Response headers and bodies
 
@@ -180,8 +181,8 @@ Option declarations and validation contract:
 | --- | --- | --- | --- | --- |
 | `quality` | int 1..100 | 82 | `image->jpg`, `image->webp`, `image->avif`, `image->heic`, `pdf->jpg` | `1` and `100` accepted; `0`, `101`, and nonnumeric values rejected with 400 validation; omitted/blank becomes 82 |
 | `max_dimension` | int 16..10000 | none/omitted | every `image` output, including `txt` | `16` accepted; `10001` rejected. Baseline `image->txt` accepts but ignores it; PR #41 covered that defect before closing unmerged, and issue #29 remains open |
-| `sheet_name` | string, control characters stripped, max 100 | none/omitted | `spreadsheet->csv`, `spreadsheet->pdf` | over-length strings truncate to 100; control characters are stripped |
-| `title` | string, control characters stripped, max 120 | source stem in converter | `text->html`, `markdown->html` | control characters are stripped; blank is omitted |
+| `sheet_name` | string, ASCII controls U+0000-U+001F and U+007F stripped, max 100 | none/omitted | `spreadsheet->csv`, `spreadsheet->pdf` | over-length strings truncate to 100; those ASCII controls are stripped |
+| `title` | string, ASCII controls U+0000-U+001F and U+007F stripped, max 120 | text: source stem; markdown: first level-one ATX heading when present, otherwise source stem | `text->html`, `markdown->html` | those ASCII controls are stripped; blank is omitted |
 
 Unknown form fields are ignored, including a client-supplied `_stem`; the route injects the
 sanitized filename stem itself. Options submitted for a non-applicable pair are dropped rather than
@@ -227,7 +228,7 @@ by children. None of these values is a secret.
 | `MAX_SPREADSHEET_CELLS` | 500000 | unset | spreadsheet input cell cap |
 | `MAX_PDF_TABLE_ROWS` | 2000 | unset | rows per sheet in spreadsheet-to-PDF, with note when truncated |
 | `MAX_HTML_BYTES` | 3145728 | unset | HTML input markup cap |
-| `MAX_EMBEDDED_IMAGE_BYTES` | 8388608 | unset | embedded image byte cap in HTML/PDF/DOCX extraction paths |
+| `MAX_EMBEDDED_IMAGE_BYTES` | 8388608 | unset | per-image byte cap in DOCX embedded-image extraction and PDF-to-DOCX image extraction |
 | `MAX_EMBEDDED_IMAGES` | 60 | unset | embedded image count budget |
 | `MAX_CSS_BYTES` | 200000 | unset | author CSS byte cap for HTML-to-PDF |
 | `OCR_MAX_PAGES` | 10 | unset | scanned-PDF OCR page cap |
@@ -240,7 +241,10 @@ by children. None of these values is a secret.
 | `RENDER_GIT_COMMIT` | unset -> `dev` | platform-provided | truncated to 7 chars as `APP_VERSION`; returned by `/health` and shown in footer |
 | `PORT` | 5000 for `python app.py` | platform-provided | direct dev server port; Gunicorn 27 also uses `PORT` for its default bind |
 | `PYTHON_VERSION` | none in app | 3.12.16 | Render runtime selection only |
-| `TMPDIR` | platform temp dir, usually `/tmp` | unset | Python `tempfile` selects upload/conversion directories and the `/health` writability probe location; multiprocessing's forkserver also places its Unix socket there. A long `TMPDIR` can make process conversion fail with `OSError: AF_UNIX path too long` even though ordinary temporary files still work |
+| `TMPDIR` | platform temp dir, usually `/tmp` | unset | First Python `tempfile` candidate; selects upload/conversion directories and the `/health` writability probe location. Multiprocessing's forkserver also places its Unix socket there. A long value can make process conversion fail with `OSError: AF_UNIX path too long` even though ordinary temporary files still work |
+| `TEMP` | platform-dependent | unset | Python `tempfile` fallback candidate when `TMPDIR` is unset; same directory effects when selected |
+| `TMP` | platform-dependent | unset | Python `tempfile` fallback candidate when `TMPDIR` and `TEMP` are unset; same directory effects when selected |
+| `GUNICORN_CMD_ARGS` | unset | unset | Gunicorn reads this optional environment variable for additional command-line settings in the production process |
 
 Operational configuration files inventoried (key runtime entries: `render.yaml:1-25`, `Procfile:1`,
 `gunicorn.conf.py:1-17`): `render.yaml`, `Procfile`, `gunicorn.conf.py`,
@@ -256,8 +260,10 @@ Important configuration relationships:
 - `render.yaml` additionally declares build command `pip install --upgrade pip && pip install -r
   requirements.txt && python -m conversions.ocr_models`, health check `/health`, and
   `maxShutdownDelaySeconds: 120`.
-- `gunicorn.conf.py` adds an `on_starting` fixed-argv OCR model verification subprocess with a
-  180-second timeout; it does not alter the command-line worker/thread/network settings.
+- `gunicorn.conf.py` adds an `on_starting` fixed-argv OCR model prepare/verify subprocess with a
+  180-second timeout. When bundled models are missing or corrupt, that preparation can download and
+  replace them before checksum verification; it does not alter the command-line worker/thread/network
+  settings.
 - `Procfile` and `render.yaml` contain byte-for-byte identical Gunicorn start commands.
 - Render repeats semantically identical defaults for `MAX_UPLOAD_BYTES`, `MAX_OUTPUT_BYTES`,
   `CONVERSION_TIMEOUT`, `CONVERSION_MEMORY_BYTES`, and `RATE_LIMIT_REQUESTS` (5 values). It
@@ -275,7 +281,9 @@ Important configuration relationships:
 
 Counting rule: one redundant representation is an additional supported spelling, control, transport,
 or configuration copy beyond one canonical representation of the same concept. Compatibility aliases
-count even though they must be preserved. Documentation prose and test fixtures are not counted.
+count even though they must be preserved. Normalization-generated spellings, such as arbitrary case or
+leading-dot target variants, are excluded because they are unbounded input normalizations rather than
+named compatibility aliases. Documentation prose and test fixtures are not counted.
 Distinct mechanisms that merely share a value (for example Flask `MAX_CONTENT_LENGTH` versus
 `MAX_FORM_MEMORY_SIZE`) are not counted as the same concept.
 
@@ -345,6 +353,10 @@ Real callers and observable contract:
   exactly into Flask's request and form-memory caps at import time (`app.py:35-38`).
 - `registry.describe()` exposes only `max_upload_mb = MAX_UPLOAD_BYTES // (1024*1024)`
   (`core/registry.py:220-224`).
+- `MAX_CONTENT_LENGTH` caps the entire multipart request entity, while the browser compares only
+  `file.size`; multipart fields and boundaries add overhead, so a file exactly at the byte cap can
+  still receive 413. The maximum accepted file payload is therefore slightly smaller than the
+  configured whole-request byte cap.
 - The browser caller multiplies that integer MiB value by one MiB (`static/app.js:5`) and pre-rejects
   larger files before upload (`static/app.js:350-354`). The template separately receives the same
   floored value for display (`app.py:182-190`, `templates/index.html:143`).
@@ -500,7 +512,7 @@ or paid endpoint was accessed.
 Independent review supplement, 2026-12-10, after rebasing the inventory onto default-branch commit
 `9c5435055aa92877531bcbf3d48d44ddc23b0d77` and expanding the regression fixtures to cover the
 descriptor copies, exact legacy target-selector mismatch behavior, response `Content-Length`, and
-empty cache-buster semantics. The review environment used `/tmp/321convert-i67-venv`; `TMPDIR=/tmp`
+empty cache-buster semantics, multipart request overhead, and rate-limit ordering. The review environment used `/tmp/321convert-i67-venv`; `TMPDIR=/tmp`
 was required because the fleet-default temporary path is long enough to make multiprocessing's
 forkserver socket exceed the Linux `AF_UNIX` path limit:
 
@@ -512,10 +524,10 @@ TMPDIR=/tmp /tmp/321convert-i67-venv/bin/pytest -q  # on master baseline
 # 337 passed, 2 skipped, 16 deselected
 
 TMPDIR=/tmp /tmp/321convert-i67-venv/bin/pytest -q  # on this rebased inventory branch
-# 349 passed, 2 skipped, 16 deselected in 20.57s
+# 352 passed, 2 skipped, 16 deselected in 20.35s
 
 TMPDIR=/tmp /tmp/321convert-i67-venv/bin/pytest -q tests/test_public_api_inventory.py
-# 12 passed in 0.86s
+# 15 passed in 0.91s
 
 /tmp/321convert-i67-venv/bin/ruff check .
 # All checks passed! (exit 0)

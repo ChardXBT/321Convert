@@ -68,6 +68,27 @@ def test_family_option_unions_are_pairwise_applicability_copies():
         assert described[family.id]["options"] == expected
 
 
+def test_redundancy_table_arithmetic_matches_the_documented_total():
+    inventory = (ROOT / "docs/PUBLIC-API-INVENTORY.md").read_text()
+    section = inventory.split("## Redundant-concept count", 1)[1].split("## Three highest-value findings", 1)[
+        0
+    ]
+    counts = []
+    total = None
+    for line in section.splitlines():
+        if not line.startswith("| "):
+            continue
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        if len(cells) < 3 or cells[0] in {"Redundant representation", "---"}:
+            continue
+        if cells[0] == "**Total**":
+            total = int(cells[1].strip("*"))
+        elif cells[1].isdigit():
+            counts.append(int(cells[1]))
+    assert sum(counts) == 35
+    assert total == 35
+
+
 def test_success_conversion_response_header_contract(client):
     response = samples.convert(client, "inventory.png", samples.png(), "jpg", quality=82)
     assert response.status_code == 200
@@ -83,6 +104,21 @@ def test_success_conversion_response_header_contract(client):
     assert response.headers["Cross-Origin-Opener-Policy"] == "same-origin"
     assert "Expires" in response.headers
     assert int(response.headers["Content-Length"]) == len(response.data)
+
+
+def test_exact_cap_file_is_rejected_after_multipart_overhead(client, monkeypatch):
+    payload = samples.png((32, 32))
+    monkeypatch.setitem(app_module.app.config, "MAX_CONTENT_LENGTH", len(payload.getvalue()))
+    response = samples.convert(client, "exact-cap.png", payload, "jpg")
+    assert response.status_code == 413
+
+
+def test_cross_origin_rejection_does_not_consume_rate_limit(client, monkeypatch):
+    monkeypatch.setattr(config, "RATE_LIMIT_REQUESTS", 1)
+    rejected = client.post("/api/convert", headers={"Sec-Fetch-Site": "cross-site"}, data={"target": "jpg"})
+    followup = client.post("/api/convert", data={"target": "jpg"})
+    assert rejected.status_code == 403
+    assert followup.status_code == 400
 
 
 def test_upload_size_descriptor_is_the_current_integer_mib_contract(monkeypatch):
@@ -166,11 +202,11 @@ def test_deployment_configuration_duplication_inventory():
 
     render_env = dict(re.findall(r"- key: ([A-Z_]+)\n\s+value: \"?([^\"\n]+?)\"?\n", render))
     duplicate_defaults = {
-        "MAX_UPLOAD_BYTES": str(config.MAX_UPLOAD_BYTES),
-        "MAX_OUTPUT_BYTES": str(config.MAX_OUTPUT_BYTES),
-        "CONVERSION_TIMEOUT": str(int(config.CONVERSION_TIMEOUT)),
-        "CONVERSION_MEMORY_BYTES": str(config.CONVERSION_MEMORY_BYTES),
-        "RATE_LIMIT_REQUESTS": str(config.RATE_LIMIT_REQUESTS),
+        "MAX_UPLOAD_BYTES": "26214400",
+        "MAX_OUTPUT_BYTES": "78643200",
+        "CONVERSION_TIMEOUT": "90",
+        "CONVERSION_MEMORY_BYTES": "268435456",
+        "RATE_LIMIT_REQUESTS": "60",
     }
     assert sorted(key for key, default in duplicate_defaults.items() if render_env.get(key) == default) == [
         "CONVERSION_MEMORY_BYTES",
