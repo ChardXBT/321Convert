@@ -280,7 +280,8 @@ real conversions succeed before a deploy can rely on them.
   pytest child uses a fixed hash seed and UTF-8 Python I/O, disables bytecode writes and
   third-party plugin autoload, excludes user `PYTEST_ADDOPTS`/`PYTEST_PLUGINS` settings and the
   `PYTHONHOME`/`PYTHONPATH`/`NODE_OPTIONS` runner overrides, forces inline conversion isolation,
-  serializes the two Node test files for stable ordering, and bounds each child at 60 seconds. If
+  pins `APP_REPO_ROOT` to this checkout, serializes the two Node test files for stable ordering,
+  and bounds each child at 60 seconds. If
   Node is absent the frontend portion is explicitly reported as skipped. This tier is additive and
   does not replace the full suite.
 - `pytest` unit and API tests run with `CONVERSION_ISOLATION=inline` for speed; `tests/test_runner.py`

@@ -72,6 +72,7 @@ def main() -> int:
             "PYTHONIOENCODING": "utf-8",
             "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
             "CONVERSION_ISOLATION": "inline",
+            "APP_REPO_ROOT": str(ROOT),
         }
     )
     commands = [[sys.executable, "-m", "pytest", "-q", "-m", "fast", *PYTEST_FILES]]

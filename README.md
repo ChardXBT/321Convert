@@ -180,7 +180,8 @@ python scripts/capture_screenshots.py [--base-url URL]   # refresh docs/screensh
 the Node frontend state tests in parallel with fixed hash seed, UTF-8 Python I/O, bytecode writes
 off, conversion isolation forced inline, third-party pytest plugin autoload off, user
 `PYTEST_ADDOPTS`/`PYTEST_PLUGINS` settings excluded, and Python/Node runner input overrides
-(`PYTHONHOME`, `PYTHONPATH`, `NODE_OPTIONS`) excluded. Node test files run serially for stable
+(`PYTHONHOME`, `PYTHONPATH`, `NODE_OPTIONS`) excluded. `APP_REPO_ROOT` is pinned to this
+checkout so the Node DOM harness cannot load another tree. Node test files run serially for stable
 ordering. Each child has a 60-second timeout; output is grouped in a fixed order after both finish.
 When Node is absent the frontend portion is explicitly reported as skipped. It is a smoke tier only:
 `pytest -q` remains the full default suite, and `pytest -m e2e -q` remains the browser suite.

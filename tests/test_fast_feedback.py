@@ -141,6 +141,7 @@ def test_runner_input_overrides_are_excluded_and_node_order_is_controlled(monkey
     monkeypatch.setenv("NODE_OPTIONS", "--require foreign-injected")
     monkeypatch.setenv("PYTHONPATH", "foreign-pythonpath")
     monkeypatch.setenv("PYTHONHOME", "foreign-pythonhome")
+    monkeypatch.setenv("APP_REPO_ROOT", "foreign-checkout")
     monkeypatch.setattr(test_fast, "run", fake_run)
     assert test_fast.main() == 0
     node_command = next(command for command in commands if "--test" in command)
@@ -150,3 +151,4 @@ def test_runner_input_overrides_are_excluded_and_node_order_is_controlled(monkey
         assert "NODE_OPTIONS" not in env
         assert "PYTHONPATH" not in env
         assert "PYTHONHOME" not in env
+        assert env["APP_REPO_ROOT"] == str(test_fast.ROOT)
