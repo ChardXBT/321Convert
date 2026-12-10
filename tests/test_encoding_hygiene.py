@@ -14,6 +14,7 @@ REPO = Path(__file__).resolve().parents[1]
 def _run_warning_enabled_python(arguments, timeout):
     env = os.environ.copy()
     env.pop("PYTHONIOENCODING", None)
+    env.pop("PYTHONWARNINGS", None)
     return subprocess.run(  # noqa: S603 -- fixed interpreter and literal arguments
         [sys.executable, "-X", "warn_default_encoding", *arguments],
         cwd=REPO,
