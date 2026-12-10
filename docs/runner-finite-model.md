@@ -1,7 +1,8 @@
 # Finite model of runner progress and slot cleanup
 
-Scope checked against baseline commit `431ec61b0e43d6fe06f2e65cff994ea0734608f9`.
-This is a first-pass, offline model of `core/runner.py` in production `process` mode:
+Scope checked against current default-branch commit `9c5435055aa92877531bcbf3d48d44ddc23b0d77`.
+The model was first written against `431ec61b0e43d6fe06f2e65cff994ea0734608f9`; `core/runner.py`
+is identical in those two commits. This is a first-pass, offline model of `core/runner.py` in production `process` mode:
 conversion-slot acquisition, collection of one worker terminal result, and slot release
 after worker termination or timeout. It does not model temporary-output file cleanup,
 restart recovery, upload validation, or converter correctness. That filesystem lifecycle
@@ -65,7 +66,9 @@ The state table is deliberately small:
 ## Bounds and exhaustive counts
 
 The checker enumerates every reachable state and edge for four small configurations.
-The counts are exact for this state table:
+Requester and capacity bounds must be non-negative integers; zero is an explicit
+degenerate bound, while negative, non-integer, boolean, and missing values are rejected
+rather than silently coerced. The counts are exact for this state table:
 
 | Requesters | Capacity | States | Edges | Acquire edges | Worker-result edges | Timeout edges | Release edges | Violations |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -78,8 +81,9 @@ The counts are exact for this state table:
 
 Assumptions inside the model:
 
-1. Capacity is fixed for one run. In production it is chosen when the module is imported,
-   after the cgroup-aware clamp in `core/resources.py`.
+1. Capacity is fixed for one run. In production it is positive and chosen when the module
+   is imported, after the cgroup-aware clamp in `core/resources.py`; the model checker also
+   accepts a zero-capacity degenerate bound only so that edge behavior is explicit.
 2. `wait_expired` and `timeout` are events, not durations. The model checks ordering and
    ownership, not the values of `BUSY_WAIT_SECONDS` or `CONVERSION_TIMEOUT`.
 3. A running request has exactly one terminal disposition: one decoded worker outcome or
@@ -231,5 +235,6 @@ are removed. Those are either excluded OS behaviors or the separate file-cleanup
 The checker prints the exact state/edge/action counts, zero violations, and the fairness
 counterexample. The regression tests cover the exact enumerated counts, each worker
 terminal outcome, timeout release, busy-without-slot behavior, validity of both the
-repeated-`busy` and deferred-wait cycles, and exhaustive absence of a shorter repeated-`busy`
-cycle.
+repeated-`busy` and deferred-wait cycles, exhaustive absence of a shorter repeated-`busy`
+cycle, explicit zero-client/zero-capacity degenerate bounds, rejection of invalid negative,
+non-integer, boolean, and missing bounds, and rejection of out-of-order terminal actions.
