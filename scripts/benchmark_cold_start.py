@@ -1006,8 +1006,8 @@ def measure_one_server(kind: str, route_repeats: int) -> dict:
     try:
         startup_ms = wait_for_health(proc, base)
         first_formats = measure_url(base + "/api/formats", 0)
-        # The first production-mode request starts forkserver warm-up in the
-        # background. Let it finish before warm route measurements.
+        # The health probe already triggered background forkserver warm-up through
+        # the before-request hook. Let it finish before warm route measurements.
         time.sleep(1.25)
         routes = {
             route: measure_url(base + route, route_repeats) for route in ("/api/formats", "/health", "/")

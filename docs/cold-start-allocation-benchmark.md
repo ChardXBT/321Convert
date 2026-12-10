@@ -25,7 +25,7 @@ This report records the offline reverification requested in issue #31. It is a f
 - CPU: 4 vCPUs, ARM Neoverse-N1 (`CPU part 0xd0c`); about 15 GiB RAM and 4 GiB swap were visible.
 - Python: `3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]`.
 - Relevant package versions: Flask 3.1.3, gunicorn 27.0.1, Pillow 13.0.0, pillow-heif 1.9.0, pypdfium2 5.15.2, openpyxl 3.1.5, xhtml2pdf 0.2.29, python-docx 1.2.0, pypdf 7.2.0, nh3 0.3.8, Markdown 3.11.4, rapidocr 3.10.0, onnxruntime 1.32.0, pytest 9.2.0.
-- OCR model preparation command was run before benchmarking: `.venv/bin/python -m conversions.ocr_models`; it printed `OCR_MODELS_READY`. Therefore OCR timings are model-verification/engine-start costs, not first-download costs.
+- OCR model preparation command was run successfully before benchmarking: `.venv/bin/python -m conversions.ocr_models` (the module itself does not print a completion marker). Therefore OCR timings are model-verification/engine-start costs, not first-download costs.
 - No cgroup memory ceiling was visible on the VM (`memory_limit=None`); the runner used `CONVERSION_MEMORY_BYTES=268435456` and `concurrency=2` in this environment. Docker was unavailable, so no 512 MiB container gate was run.
 
 ## Measurement definitions
@@ -35,7 +35,7 @@ This report records the offline reverification requested in issue #31. It is a f
 - **External probe wall/RSS**: wall and peak RSS of the benchmark probe executable. That executable itself imports benchmark harness modules, so these are conservative host-process costs and are *not* subtracted layer costs.
 - **Inline cold/warm**: a fresh subprocess using `CONVERSION_ISOLATION=inline`; cold is the first conversion, warm is the median of five after a prime in the same subprocess.
 - **Process cold/warm**: a fresh subprocess using `CONVERSION_ISOLATION=process`; cold includes Linux forkserver creation and `conversions.preload()`, while warm primes that forkserver once and reports the median of five conversions. Conversion wall excludes outer Python process launch, but includes worker creation, input serialization, conversion, result serialization, teardown and join.
-- **Child CPU/VmHWM/VmData**: recorded from the conversion child's `wait4` usage and `/proc/self/status`. CPU includes conversion-child interpreter initialization; `VmHWM` is peak resident memory, while `VmData` is virtual data allocation at exit and is not resident memory.
+- **Child CPU/VmHWM/VmData**: recorded in the conversion child from `resource.getrusage(RUSAGE_SELF)` and `/proc/self/status`. CPU includes conversion-child interpreter initialization; `VmHWM` is peak resident memory, while `VmData` is virtual data allocation at exit and is not resident memory.
 
 ## Process and import layer costs
 
@@ -63,7 +63,7 @@ Heavy-preload step medians (memory columns are the probe process after that step
 | `python-docx` | 66.329 | 75.0 | 266.3 |
 | `pdf_render_xhtml2pdf` | 227.782 | 90.2 | 281.0 |
 
-The openpyxl preload step is the largest virtual-allocation jump: median VmData rose from about 20.5 MiB before that step to 252.9 MiB after it, while resident peak rose only to about 55.5 MiB. An environment check showed `numpy` absent before `import openpyxl` and present afterward (numpy 2.5.5), consistent with openpyxl's optional NumPy integration importing NumPy in this dependency set. The later final preload state was about 90.2 MiB resident versus 281.0 MiB virtual data. Thus large `VmData` values are virtual allocations that are not proportional resident memory in this environment. The final harness did not isolate their exact native-library source, and a supplementary preload probe showed the same roughly 285.5 MiB `VmData` with `Threads: 1` both with default thread environment and with `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1`; thread count alone does not explain the reservation here. This is measurement evidence only; changing preload, memory-limit, or dependency policy is outside this issue and partly belongs to issue #34.
+The openpyxl preload step is the largest virtual-allocation jump: median VmData rose from about 20.5 MiB before that step to 252.9 MiB after it, while resident peak rose only to about 55.5 MiB. An environment check showed `numpy` absent before `import openpyxl` and present afterward (numpy 2.5.5), consistent with openpyxl's optional NumPy integration importing NumPy in this dependency set. The later final preload state was about 90.2 MiB resident versus 281.0 MiB virtual data. Thus large `VmData` values are virtual allocations that are not proportional resident memory in this environment. The final harness did not isolate their exact native-library source or dependence on thread-environment variables. This is measurement evidence only; changing preload, memory-limit, or dependency policy is outside this issue and partly belongs to issue #34.
 
 Forkserver/process control plane:
 
@@ -148,7 +148,7 @@ Interpretation of the matrix:
 
 ### Output hashes
 
-Canonical hashes normalize only documented volatile container metadata (ZIP timestamps, DOCX core properties, XLSX calc chain, selected PDF IDs/dates). Raw variants show that several PDF/ZIP-family outputs are not byte-for-byte deterministic even when canonical content matched.
+Canonical hashes sort ZIP members, ignore ZIP container metadata such as timestamps, normalize DOCX/XLSX XML date properties, and normalize selected PDF IDs/dates. Raw-variant counts below are the maxima within any one mode/repetition group for that workload; they show that several PDF/ZIP-family outputs are not byte-for-byte deterministic even when canonical content matched.
 
 | workload | raw hash variants | canonical hash variants | canonical SHA-256 |
 |---|---:|---:|---|
