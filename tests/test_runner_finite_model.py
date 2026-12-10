@@ -101,6 +101,23 @@ def test_starvation_search_zero_depth_is_empty():
     assert not repeated_busy_starvation_cycle_exists_within(edges, max_depth=0)
 
 
+def test_empty_trace_is_a_valid_noop():
+    start = initial_state(1)
+    assert run_trace(start, (), capacity=1) == (start,)
+
+
+def test_duplicate_arrive_for_one_request_is_rejected():
+    arrive = Action(ActionKind.ARRIVE, 0)
+    with pytest.raises(ValueError, match="disabled action"):
+        run_trace(initial_state(1), (arrive, arrive), capacity=1)
+
+
+def test_duplicate_terminal_result_for_one_request_is_rejected():
+    state = step((RUNNING,), Action(ActionKind.WORKER_RESULT, 0, Outcome.SUCCESS), capacity=1)
+    with pytest.raises(ValueError, match="disabled action"):
+        step(state, Action(ActionKind.WORKER_RESULT, 0, Outcome.CRASH), capacity=1)
+
+
 @pytest.mark.parametrize("outcome", [Outcome.SUCCESS, Outcome.USER_ERROR, Outcome.CRASH])
 def test_collected_terminal_worker_result_releases_same_outcome(outcome):
     state = step((RUNNING,), Action(ActionKind.WORKER_RESULT, 0, outcome), capacity=1)
