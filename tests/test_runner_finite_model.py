@@ -1,5 +1,6 @@
 import pytest
 
+import scripts.check_runner_finite_model as runner_model
 from scripts.check_runner_finite_model import (
     DEFAULT_BOUNDS,
     IDLE,
@@ -14,6 +15,7 @@ from scripts.check_runner_finite_model import (
     LocalState,
     Outcome,
     Phase,
+    action_counts,
     cleanup_state,
     done_state,
     edge_errors,
@@ -35,13 +37,38 @@ EXPECTED_SPACES = {
     (3, 2): (1603, 6237),
 }
 
+EXPECTED_ACTION_COUNTS = {
+    (2, 1): {"acquire": 14, "worker_result": 42, "timeout": 14, "release": 56},
+    (2, 2): {"acquire": 24, "worker_result": 72, "timeout": 24, "release": 96},
+    (3, 1): {"acquire": 147, "worker_result": 441, "timeout": 147, "release": 588},
+    (3, 2): {"acquire": 357, "worker_result": 1071, "timeout": 357, "release": 1428},
+}
+
 
 @pytest.mark.parametrize(("clients", "capacity"), DEFAULT_BOUNDS)
 def test_finite_model_state_space_and_safety(clients, capacity):
     states, edges = enumerate_model(clients, capacity)
     assert (len(states), len(edges)) == EXPECTED_SPACES[(clients, capacity)]
+    counts = action_counts(edges)
+    for kind, expected in EXPECTED_ACTION_COUNTS[(clients, capacity)].items():
+        assert counts[kind] == expected
     assert max(slots_held(state) for state in states) == capacity
     assert model_errors(states, edges, capacity) == []
+
+
+def test_main_reports_model_violations_without_false_success(monkeypatch, capsys):
+    monkeypatch.setattr(runner_model, "DEFAULT_BOUNDS", ((1, 1),))
+    monkeypatch.setattr(
+        runner_model,
+        "enumerate_model",
+        lambda clients, capacity: (frozenset({(RUNNING, RUNNING)}), ()),
+    )
+
+    assert runner_model.main() == 1
+    output = capsys.readouterr().out
+    assert "violations=1" in output
+    assert "slot occupancy 2 outside 0..1" in output
+    assert "ordinary correctness counterexample: none" not in output
 
 
 @pytest.mark.parametrize(
@@ -93,6 +120,11 @@ def test_state_validator_rejects_corrupt_states(state, capacity, expected_error)
     assert any(expected_error in error for error in state_errors(state, capacity))
 
 
+def test_state_validator_rejects_unknown_phase():
+    state = (LocalState("bogus"),)
+    assert any("unknown phase" in error for error in state_errors(state, capacity=1))
+
+
 @pytest.mark.parametrize(
     ("before", "action", "after", "capacity", "expected_error"),
     [
@@ -123,6 +155,27 @@ def test_state_validator_rejects_corrupt_states(state, capacity, expected_error)
             (WAITING, WAITING),
             2,
             "changes clients [0, 1]",
+        ),
+        (
+            (IDLE,),
+            Action(ActionKind.ARRIVE, 0),
+            (WAITING, IDLE),
+            1,
+            "changes requester count",
+        ),
+        (
+            (IDLE,),
+            Action(ActionKind.ARRIVE, 0, Outcome.BUSY),
+            (WAITING,),
+            1,
+            "carries an outcome",
+        ),
+        (
+            (IDLE,),
+            Action(ActionKind.ARRIVE, 1),
+            (WAITING,),
+            1,
+            "outside the state",
         ),
     ],
 )

@@ -24,17 +24,21 @@ The model abstracts these implementation points:
 | close pipes, kill if needed, and join (`core/runner.py:322-326`) | the held-slot `cleanup` phase |
 | `finally: _SEMAPHORE.release()` (`core/runner.py:353-354`) | `cleanup(outcome) -> done(outcome)`, removing exactly one held slot |
 
-Malformed worker messages, EOF, and child exceptions are all represented by `crash`;
-the model is concerned with terminal disposition and slot ownership, not diagnostic text.
-The send-failure retry and spawn-platform idle-worker cache are outside this first-pass
+Malformed worker messages, EOF, and child exceptions that do not produce a user-facing
+error are represented by `crash`; when the child reports a truthy `user_message`, the
+terminal disposition is `user_error` instead. The model is concerned with terminal
+disposition and slot ownership, not diagnostic text. The post-receive `proc.join(10)`
+is folded into the held-slot interval because it cannot change slot ownership. The
+send-failure retry and spawn-platform idle-worker cache are outside this first-pass
 boundary. `inline` isolation is a test mode and is also outside the model.
 
 Parent-side collection failures that are not decoded child outcomes — for example an
 `OSError` raised by `poll` or an unexpected exception while constructing the result — are
-also outside the outcome taxonomy. They are exceptional runner failures, not worker
-terminal results. The implementation structure still reaches the slot-release `finally`;
-an existing edge test verifies worker cleanup for a `poll` `OSError`, but this model does
-not classify every parent-side exception type.
+also outside the outcome taxonomy. That includes invalid optional success-result fields
+whose shapes are not rejected by `_decode_message` before result construction. These are
+exceptional runner failures, not worker terminal results. The implementation structure
+still reaches the slot-release `finally`; an existing edge test verifies worker cleanup
+for a `poll` `OSError`, but this model does not classify every parent-side exception type.
 
 ## State space and transition table
 
@@ -233,10 +237,12 @@ are removed. Those are either excluded OS behaviors or the separate file-cleanup
 ```
 
 The checker prints the exact state/edge/action counts, zero violations, and the fairness
-counterexample. The regression tests cover the exact enumerated counts, each worker
-terminal outcome, timeout release, busy-without-slot behavior, validity of both the
-repeated-`busy` and deferred-wait cycles, exhaustive absence of a shorter repeated-`busy`
-cycle, explicit zero-client/zero-capacity degenerate bounds, rejection of invalid negative,
-non-integer, boolean, and missing bounds or search depths, empty-trace behavior, rejection
-of duplicate or out-of-order terminal actions, and negative validation that corrupt states
-and edges are detected rather than silently accepted.
+counterexample; if validation fails it prints the violations and does not print a false
+success conclusion. The regression tests cover the exact enumerated state, edge, and
+per-action counts, each worker terminal outcome, timeout release, busy-without-slot
+behavior, validity of both the repeated-`busy` and deferred-wait cycles, exhaustive
+absence of a shorter repeated-`busy` cycle, explicit zero-client/zero-capacity degenerate
+bounds, rejection of invalid negative, non-integer, boolean, and missing bounds or search
+depths, empty-trace behavior, rejection of duplicate or out-of-order terminal actions,
+and negative validation that corrupt states and edges are detected rather than silently
+accepted.

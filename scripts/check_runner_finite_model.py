@@ -177,11 +177,15 @@ def enumerate_model(clients: int, capacity: int) -> tuple[frozenset[State], tupl
 
 
 def state_errors(state: State, capacity: int) -> list[str]:
+    _validate_non_negative_integer("capacity", capacity)
     errors = []
     held = slots_held(state)
     if not 0 <= held <= capacity:
         errors.append(f"slot occupancy {held} outside 0..{capacity}")
     for client, local in enumerate(state):
+        if not isinstance(local.phase, Phase):
+            errors.append(f"client {client} has unknown phase {local.phase!r}")
+            continue
         if local.phase in {Phase.IDLE, Phase.WAITING, Phase.RUNNING} and local.outcome is not None:
             errors.append(f"client {client} carries outcome {local.outcome} in {local.phase.value}")
         if local.phase is Phase.CLEANUP and local.outcome not in CLEANUP_OUTCOMES:
@@ -192,8 +196,20 @@ def state_errors(state: State, capacity: int) -> list[str]:
 
 
 def edge_errors(edge: Edge, capacity: int) -> list[str]:
+    _validate_non_negative_integer("capacity", capacity)
     before, action, after = edge
     errors = []
+    if len(before) != len(after):
+        errors.append(f"edge changes requester count from {len(before)} to {len(after)}")
+        return errors
+    if (
+        isinstance(action.client, bool)
+        or not isinstance(action.client, int)
+        or not 0 <= action.client < len(before)
+    ):
+        errors.append(f"action client {action.client!r} is outside the state")
+        return errors
+
     held_before = slots_held(before)
     held_after = slots_held(after)
     local_before = before[action.client]
@@ -202,6 +218,8 @@ def edge_errors(edge: Edge, capacity: int) -> list[str]:
     changed = [client for client in range(len(before)) if before[client] != after[client]]
     if changed != [action.client]:
         errors.append(f"{action.label()} changes clients {changed}")
+    if action.kind is not ActionKind.WORKER_RESULT and action.outcome is not None:
+        errors.append(f"{action.kind} carries an outcome")
 
     if action.kind is ActionKind.ARRIVE:
         if local_before.phase is not Phase.IDLE or local_after != WAITING:
@@ -338,8 +356,13 @@ def main() -> int:
             f"acquire={counts['acquire']} worker_result={counts['worker_result']} "
             f"timeout={counts['timeout']} release={counts['release']} violations={len(errors)}"
         )
+        for error in errors:
+            print(f"  violation: {error}")
     print_counterexample(capacity=1)
-    print("ordinary correctness counterexample: none within these finite bounds and assumptions")
+    if failures:
+        print("ordinary correctness counterexample: model violations found within these finite bounds")
+    else:
+        print("ordinary correctness counterexample: none within these finite bounds and assumptions")
     return 1 if failures else 0
 
 
