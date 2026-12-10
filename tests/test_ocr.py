@@ -247,6 +247,7 @@ def test_non_native_ocr_error_is_not_misclassified(client, monkeypatch):
     [
         ((100, 50), 16, (16, 8)),
         ((8, 4), 16, (8, 4)),
+        ((2000, 1000), 10000, (1800, 900)),
     ],
 )
 def test_image_to_txt_honors_max_dimension(
