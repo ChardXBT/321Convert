@@ -237,5 +237,6 @@ counterexample. The regression tests cover the exact enumerated counts, each wor
 terminal outcome, timeout release, busy-without-slot behavior, validity of both the
 repeated-`busy` and deferred-wait cycles, exhaustive absence of a shorter repeated-`busy`
 cycle, explicit zero-client/zero-capacity degenerate bounds, rejection of invalid negative,
-non-integer, boolean, and missing bounds or search depths, empty-trace behavior, and rejection
-of duplicate or out-of-order terminal actions.
+non-integer, boolean, and missing bounds or search depths, empty-trace behavior, rejection
+of duplicate or out-of-order terminal actions, and negative validation that corrupt states
+and edges are detected rather than silently accepted.

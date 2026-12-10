@@ -2,6 +2,7 @@ import pytest
 
 from scripts.check_runner_finite_model import (
     DEFAULT_BOUNDS,
+    IDLE,
     RUNNING,
     STARVATION_CYCLE,
     STARVATION_CYCLE_START,
@@ -10,9 +11,12 @@ from scripts.check_runner_finite_model import (
     WAITING,
     Action,
     ActionKind,
+    LocalState,
     Outcome,
     Phase,
+    cleanup_state,
     done_state,
+    edge_errors,
     enabled_actions,
     enumerate_model,
     initial_state,
@@ -20,6 +24,7 @@ from scripts.check_runner_finite_model import (
     repeated_busy_starvation_cycle_exists_within,
     run_trace,
     slots_held,
+    state_errors,
     step,
 )
 
@@ -74,6 +79,55 @@ def test_zero_bounds_are_explicit_degenerate_spaces(clients, capacity, expected)
     states, edges = enumerate_model(clients, capacity)
     assert (len(states), len(edges)) == expected
     assert model_errors(states, edges, capacity) == []
+
+
+@pytest.mark.parametrize(
+    ("state", "capacity", "expected_error"),
+    [
+        ((RUNNING, RUNNING), 1, "slot occupancy 2 outside 0..1"),
+        ((LocalState(Phase.RUNNING, Outcome.SUCCESS),), 1, "carries outcome"),
+        ((cleanup_state(Outcome.BUSY),), 1, "cleanup has non-terminal outcome"),
+    ],
+)
+def test_state_validator_rejects_corrupt_states(state, capacity, expected_error):
+    assert any(expected_error in error for error in state_errors(state, capacity))
+
+
+@pytest.mark.parametrize(
+    ("before", "action", "after", "capacity", "expected_error"),
+    [
+        (
+            (RUNNING,),
+            Action(ActionKind.WORKER_RESULT, 0, Outcome.SUCCESS),
+            (done_state(Outcome.SUCCESS),),
+            1,
+            "worker result releases the slot before cleanup",
+        ),
+        (
+            (RUNNING, WAITING),
+            Action(ActionKind.ACQUIRE, 1),
+            (RUNNING, RUNNING),
+            1,
+            "acquire at full capacity",
+        ),
+        (
+            (cleanup_state(Outcome.SUCCESS),),
+            Action(ActionKind.RELEASE, 0),
+            (done_state(Outcome.CRASH),),
+            1,
+            "release does not preserve the terminal outcome",
+        ),
+        (
+            (IDLE, IDLE),
+            Action(ActionKind.ARRIVE, 0),
+            (WAITING, WAITING),
+            2,
+            "changes clients [0, 1]",
+        ),
+    ],
+)
+def test_edge_validator_rejects_corrupt_edges(before, action, after, capacity, expected_error):
+    assert any(expected_error in error for error in edge_errors((before, action, after), capacity))
 
 
 @pytest.mark.parametrize(
