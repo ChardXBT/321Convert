@@ -39,6 +39,8 @@ def run(command, env):
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=CHILD_TIMEOUT_SECONDS,
             check=False,
         )
@@ -64,6 +66,7 @@ def main() -> int:
         {
             "PYTHONHASHSEED": "1",
             "PYTHONDONTWRITEBYTECODE": "1",
+            "PYTHONIOENCODING": "utf-8",
             "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
             "CONVERSION_ISOLATION": "inline",
         }

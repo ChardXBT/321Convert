@@ -73,9 +73,18 @@ def test_missing_node_reports_skip_without_running_frontend(monkeypatch, capsys)
     assert "node is not installed; frontend fast tests skipped" in capsys.readouterr().out
 
 
+def test_captured_text_handles_empty_unicode_and_invalid_bytes():
+    assert test_fast._captured_text(None) == ""
+    assert test_fast._captured_text("") == ""
+    assert test_fast._captured_text("snowman: \u2603".encode()) == "snowman: \u2603"
+    assert test_fast._captured_text(b"bad: \xff") == "bad: �"
+
+
 def test_child_timeout_is_bounded_and_reported(monkeypatch):
     def raise_timeout(command, **kwargs):
         assert kwargs["timeout"] == 60
+        assert kwargs["encoding"] == "utf-8"
+        assert kwargs["errors"] == "replace"
         raise subprocess.TimeoutExpired(command, kwargs["timeout"], output=b"partial output\n")
 
     monkeypatch.setattr(test_fast.subprocess, "run", raise_timeout)
@@ -114,5 +123,6 @@ def test_pytest_user_addopts_do_not_change_the_selection(monkeypatch):
         assert "PYTEST_PLUGINS" not in env
         assert env["PYTHONHASHSEED"] == "1"
         assert env["PYTHONDONTWRITEBYTECODE"] == "1"
+        assert env["PYTHONIOENCODING"] == "utf-8"
         assert env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] == "1"
         assert env["CONVERSION_ISOLATION"] == "inline"
