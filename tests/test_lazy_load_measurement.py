@@ -14,6 +14,7 @@ from scripts.measure_lazy_load import (
     GENERATED_END,
     GENERATED_START,
     measurement_cases,
+    ocr_model_error,
     replace_generated_section,
 )
 from tests import samples
@@ -86,3 +87,13 @@ def test_replace_generated_section_only_replaces_marked_region():
 def test_replace_generated_section_requires_both_markers():
     with pytest.raises(ValueError, match="markers"):
         replace_generated_section("no marked region", "new table")
+
+
+def test_missing_ocr_models_are_a_clear_offline_prerequisite_error(tmp_path, monkeypatch):
+    """The measurement must fail fast rather than download or emit a partial table."""
+    from conversions import ocr_models
+
+    monkeypatch.setattr(ocr_models, "model_directory", lambda: tmp_path)
+    error = ocr_model_error()
+    assert error is not None
+    assert "OCR model is missing" in error

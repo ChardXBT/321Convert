@@ -81,26 +81,79 @@ lazy-load boundary.
 
 ## Lazy load per converter family
 
-Each row is a fresh process that imports `conversions` then runs one
-converter on a pinned fixture (`/tmp` fixtures: tiny.png, simple.pdf,
-simple.xlsx, simple.csv, simple.docx, simple.html, simple.txt, simple.md,
-scan.png/scan.pdf for OCR):
+The checked-in generator materializes pinned fixtures from `tests/samples.py`,
+runs every registered converter pair in a fresh local Python process, and adds
+scanned-PDF variants for the two OCR-fallback paths. It uses no network or
+accounts. The pinned OCR models must already be present from the ordinary
+development setup (`python -m conversions.ocr_models`); the measurement command
+verifies their hashes but never downloads them.
 
-| conversion | extra modules loaded | converter ms | notes |
-| --- | --- | ---: | --- |
-| image→jpg / image→avif | PIL, pillow_heif | ~71–75 | |
-| image→txt (OCR) | + rapidocr, onnxruntime, cv2, numpy | ~1612 | +152 MB RSS, once per worker |
-| pdf→txt | + pypdf, cryptography (+PIL) | ~109 | |
-| pdf→docx | + pypdf, docx, lxml, cryptography | ~204 | |
-| pdf→png | + pypdfium2, PIL | ~135 | |
-| pdf→txt on scan | + full OCR stack | ~1615 | OCR fallback per page |
-| spreadsheet→csv / csv→xlsx | + openpyxl (+lxml, numpy) | ~202–231 | |
-| spreadsheet→pdf | + openpyxl + pdf_render stack | ~925 | xhtml2pdf path |
-| docx→txt / docx→html | + docx, lxml | ~116–118 | |
-| docx→pdf | + docx + pdf_render stack | ~881 | |
-| html→pdf, text→pdf | + pdf_render stack (nh3, xhtml2pdf, reportlab, pypdf) | ~712–782 | |
-| text→html | **none** | ~1 | pure stdlib |
-| markdown→html / →pdf | + markdown + pdf_render stack | ~409–750 | html path sanitises via pdf_render |
+Regenerate this marked section, including its runtime and environment line,
+from the repository root with:
+
+```sh
+python scripts/measure_lazy_load.py --update-doc docs/dependency-budget.md
+```
+
+Use `python scripts/measure_lazy_load.py --json` for the complete
+machine-readable report (including every added module name, full fixture
+hashes, RSS in bytes and dependency versions). The Markdown table's backend
+column uses the curated converter/backend root set in
+`tests/dependency_probe.py`; the JSON retains every third-party root.
+
+<!-- lazy-load-measurements:start -->
+Regenerate this section offline from the repository root with `python scripts/measure_lazy_load.py --update-doc docs/dependency-budget.md`.
+
+Reference run: 19.0 s, CPython 3.12.3 on Linux aarch64 (pillow 13.0.0, rapidocr 3.10.0, onnxruntime 1.32.0).
+
+Fresh Python process per row: import `conversions`; snapshot `sys.modules` and Linux `VmRSS`; run one pinned fixture through `core.runner._run_inline` with production-default options; snapshot again. Converter milliseconds exclude process startup and fixture generation and include first-use lazy imports. Values are single-run measurements, not budgets. Reference runtime includes fixture generation and child measurements, but not script interpreter startup or OCR model verification. The Markdown table shows curated backend roots; the JSON report retains every third-party root.
+
+| conversion | fixture | eager third-party roots before | modules before → after (added) | watched backend roots added | Δ RSS MiB | converter ms |
+| --- | --- | --- | ---: | --- | ---: | ---: |
+| image → jpg | tiny.png | none | 154 → 245 (+91) | PIL, pillow_heif | +11.1 | 71 |
+| image → png | tiny.png | none | 154 → 245 (+91) | PIL, pillow_heif | +10.8 | 64 |
+| image → webp | tiny.png | none | 154 → 245 (+91) | PIL, pillow_heif | +11.2 | 63 |
+| image → gif | tiny.png | none | 154 → 245 (+91) | PIL, pillow_heif | +10.8 | 69 |
+| image → bmp | tiny.png | none | 154 → 245 (+91) | PIL, pillow_heif | +10.7 | 60 |
+| image → tiff | tiny.png | none | 154 → 245 (+91) | PIL, pillow_heif | +11.0 | 62 |
+| image → avif | tiny.png | none | 154 → 245 (+91) | PIL, pillow_heif | +13.5 | 63 |
+| image → heic | tiny.png | none | 154 → 245 (+91) | PIL, pillow_heif | +15.4 | 78 |
+| image → ico | tiny.png | none | 154 → 245 (+91) | PIL, pillow_heif | +10.8 | 61 |
+| image → pdf | tiny.png | none | 154 → 297 (+143) | PIL, pillow_heif, reportlab | +16.5 | 92 |
+| image → txt | scan.png | none | 154 → 734 (+580) | PIL, cv2, numpy, onnxruntime, pillow_heif, rapidocr | +135.3 | 2488 |
+| pdf → docx | simple.pdf | none | 154 → 394 (+240) | PIL, cryptography, docx, lxml, pillow_heif, pypdf | +37.7 | 193 |
+| pdf → docx (scanned input) | scan.pdf | none | 154 → 917 (+763) | PIL, cryptography, cv2, docx, lxml, numpy, onnxruntime, pillow_heif, pypdf, pypdfium2, rapidocr | +163.6 | 2638 |
+| pdf → txt | simple.pdf | none | 154 → 281 (+127) | PIL, cryptography, pypdf | +20.3 | 104 |
+| pdf → txt (scanned input) | scan.pdf | none | 154 → 797 (+643) | PIL, cryptography, cv2, numpy, onnxruntime, pypdf, pypdfium2, rapidocr | +147.2 | 2553 |
+| pdf → png | simple.pdf | none | 154 → 223 (+69) | PIL, pypdfium2 | +9.4 | 118 |
+| pdf → jpg | simple.pdf | none | 154 → 223 (+69) | PIL, pypdfium2 | +9.8 | 73 |
+| spreadsheet → csv | simple.xlsx | none | 154 → 460 (+306) | PIL, lxml, numpy, openpyxl | +28.4 | 180 |
+| spreadsheet → pdf | simple.xlsx | none | 154 → 799 (+645) | PIL, cryptography, lxml, nh3, numpy, openpyxl, pypdf, reportlab, xhtml2pdf | +110.4 | 897 |
+| csv → xlsx | simple.csv | none | 154 → 460 (+306) | PIL, lxml, numpy, openpyxl | +28.8 | 175 |
+| docx → pdf | simple.docx | none | 154 → 653 (+499) | PIL, cryptography, docx, lxml, nh3, pillow_heif, pypdf, reportlab, xhtml2pdf | +106.1 | 829 |
+| docx → txt | simple.docx | none | 154 → 302 (+148) | PIL, docx, lxml, pillow_heif | +24.6 | 105 |
+| docx → html | simple.docx | none | 154 → 302 (+148) | PIL, docx, lxml, pillow_heif | +24.6 | 110 |
+| html → pdf | simple.html | none | 154 → 534 (+380) | PIL, cryptography, lxml, nh3, pypdf, reportlab, xhtml2pdf | +92.7 | 732 |
+| text → pdf | simple.txt | none | 154 → 534 (+380) | PIL, cryptography, lxml, nh3, pypdf, reportlab, xhtml2pdf | +92.2 | 736 |
+| text → html | simple.txt | none | 154 → 155 (+1) | none | +0.1 | 1 |
+| markdown → html | simple.md | none | 154 → 560 (+406) | PIL, cryptography, lxml, markdown, nh3, pypdf, reportlab, xhtml2pdf | +44.7 | 408 |
+| markdown → pdf | simple.md | none | 154 → 561 (+407) | PIL, cryptography, lxml, markdown, nh3, pypdf, reportlab, xhtml2pdf | +94.0 | 756 |
+
+Fixture identities (full hashes are in the JSON output):
+
+| fixture key | file | builder | bytes | SHA-256 (first 16 hex) |
+| --- | --- | --- | ---: | --- |
+| image | tiny.png | tests.samples.png() | 80 | `c47ebc718e96b25f` |
+| scan-image | scan.png | tests.samples.scanned_png() | 32867 | `e0e8fd8ff7a4dde6` |
+| pdf | simple.pdf | tests.samples.pdf_text(["first page text"]) | 1356 | `94a01e3f9e53cf61` |
+| scan-pdf | scan.pdf | tests.samples.scanned_pdf() | 57168 | `0710f92427b9c40c` |
+| spreadsheet | simple.xlsx | tests.samples.xlsx() | 4985 | `c01f1080b9d724ee` |
+| csv | simple.csv | tests.samples.csv_text() | 23 | `c5be87666c1247a6` |
+| docx | simple.docx | tests.samples.docx() | 37310 | `ccc617514a8b6384` |
+| html | simple.html | tests.samples.html() | 99 | `2edfb246cc5c3c6f` |
+| text | simple.txt | tests.samples.text() | 30 | `1caf69b7dc77ada0` |
+| markdown | simple.md | tests.samples.markdown() | 59 | `9bd1e5f503c69c36` |
+<!-- lazy-load-measurements:end -->
 
 `text→html` is the only conversion with zero third-party imports; every
 `→pdf` output funnels through `conversions/pdf_render.py` (nh3 + xhtml2pdf +
@@ -171,12 +224,24 @@ crash contract; licensing/isolation/requirements integrity.
 
 Not covered / uncertain:
 
-- Measurements are one Linux/x86_64 Python 3.12.3 run; absolute MiB/RSS
-  numbers move with pip resolution and platform, the *structure* (the OCR
-  roots add most of the union — ≈71% in this run — and preload excludes the
-  OCR engine) is the durable claim.
+- The installed-size and startup tables are the original Linux/x86_64 Python
+  3.12.3 measurements; the generated lazy-load table in this copy is a Linux
+  aarch64 reference run. Absolute MiB/RSS/module counts move with pip
+  resolution, Python version and platform. The *structure* (the OCR roots add
+  most of the union — ≈71% in the x86_64 footprint run — preload excludes the
+  OCR engine, and converter backends load lazily) is the durable claim.
+- Each lazy-load row starts after `import conversions` in a fresh interpreter.
+  It is not a forkserver child after `conversions.preload()`, so the table is a
+  cold-backend measurement rather than the incremental cost of one production
+  request. RSS is post-conversion `VmRSS` (not peak and allocator-dependent);
+  converter milliseconds are noisy single cold runs with the operating-system
+  file cache already warm. They are recorded measurements, never hard caps.
+- The OCR rows require the pinned local model files to be present and matching
+  their SHA-256 hashes; the command verifies that state offline and fails fast
+  rather than downloading.
 - Other partial-install states (e.g. `pillow` built without WebP, missing
   `pypdfium2` pdfium binary) are not enumerated; each surfaces through the
   same crash→generic-422 contract measured for `pypdf`.
-- Timing/latency belongs to issue #31; this report measured modules, RSS and
-  installed bytes, not wall-clock budgets.
+- Timing/latency budgets belong to issue #31; this report records module, RSS
+  and rough single-run converter-time measurements but does not assert a
+  latency budget.

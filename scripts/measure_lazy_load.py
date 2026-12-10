@@ -243,8 +243,10 @@ def generate_report() -> dict:
             "`VmRSS`; run one pinned fixture through `core.runner._run_inline` with "
             "production-default options; snapshot again. Converter milliseconds exclude process "
             "startup and fixture generation and include first-use lazy imports. Values are "
-            "single-run measurements, not budgets. The Markdown table shows curated backend roots; "
-            "the JSON report retains every third-party root."
+            "single-run measurements, not budgets. Reference runtime includes fixture generation "
+            "and child measurements, but not script interpreter startup or OCR model verification. "
+            "The Markdown table shows curated backend roots; the JSON report retains every "
+            "third-party root."
         ),
     }
 
