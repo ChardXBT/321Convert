@@ -49,9 +49,11 @@ closure adds ~266 MiB (~71% of the production footprint), mostly
 `onnxruntime` (64 MiB), `opencv-python-headless` (93 MB on disk), `numpy`
 (63 MB) and `rapidocr` itself (33 MB), net of dependencies shared with the
 non-OCR union (pillow, packaging, protobuf, ...). This is why
-`conversions.preload()` deliberately never imports it (see below) and why
-the pinned ONNX models (~10 MB, verified by `python -m
-conversions.ocr_models`) live outside site-packages.
+`conversions.preload()` deliberately never imports the OCR engine stack
+(`rapidocr`, `onnxruntime` or `cv2`; see below) and why the pinned ONNX
+models (~10 MB, verified by `python -m conversions.ocr_models`) live outside
+site-packages. `numpy` can still be preloaded: installed `openpyxl` imports
+it opportunistically even though spreadsheets do not require it.
 
 ## Startup imports
 
@@ -72,8 +74,10 @@ import-light and heavy libraries load inside functions
 `test_startup_import_surface_stays_light`). `preload()` warms everything
 except the OCR engine, matching the documented guarantee in
 `docs/ARCHITECTURE.md` ("never in `conversions.preload()` or at module
-import") — the ~235 MiB OCR closure stays out of every forkserver child
-until an OCR request actually needs it.
+import") — `rapidocr`, `onnxruntime` and `cv2` stay out of every forkserver
+child until an OCR request actually needs them. `numpy` is already warm on
+this install through `openpyxl`, so it is not part of that engine-only
+lazy-load boundary.
 
 ## Lazy load per converter family
 
@@ -114,7 +118,7 @@ backends are hard `requirements.txt` entries: absent → `ModuleNotFoundError`
 the designed contract and is now pinned by
 `test_missing_required_backend_is_crash_contract`.
 
-Before the fix, two absent-backend cases escaped that contract:
+Before the fixes, three absent-backend cases escaped that contract:
 
 | absent backend | conversion | before | after |
 | --- | --- | --- | --- |
@@ -122,6 +126,7 @@ Before the fix, two absent-backend cases escaped that contract:
 | pillow_heif | image→avif in or out | crash on input / worked on output | works both ways (Pillow 13 has native AVIF via libavif 1.4.2) |
 | pillow_heif | image→heic out | `KeyError` crash | `ConversionError` "HEIC output is not available in this installation." |
 | onnxruntime (rapidocr present) | image→txt | `ImportError` crash — RapidOCR lazy-loads the engine inside `engine()` | `ConversionError` "unavailable" |
+| numpy | image→txt | `ModuleNotFoundError` crash at `recognize()`'s top-level import | `ConversionError` "unavailable" |
 | rapidocr / cv2 | image→txt | `ConversionError` "unavailable" (already correct) | unchanged |
 
 Fixes (both ordinary correctness, no behavior change when deps are present):
@@ -133,7 +138,8 @@ Fixes (both ordinary correctness, no behavior change when deps are present):
   before decoding starts.
 - `conversions/ocr.py`: `ImportError` from the engine call maps to the same
   "Text recognition is unavailable right now." `ConversionError` as the
-  existing model-error path.
+  existing model-error path, and a missing `numpy` import is mapped the same
+  way before recognition starts.
 
 ## Licensing, isolation, production guarantees — verified unchanged
 
@@ -166,12 +172,9 @@ crash contract; licensing/isolation/requirements integrity.
 Not covered / uncertain:
 
 - Measurements are one Linux/x86_64 Python 3.12.3 run; absolute MiB/RSS
-  numbers move with pip resolution and platform, the *structure* (OCR ≈ 94%
-  of union, preload excludes OCR) is the durable claim.
-- `numpy` absent while `rapidocr` is importable still raises `ImportError`
-  at `recognize()`'s `import numpy` (outside the engine try). pip cannot
-  produce that state (`rapidocr` requires numpy), so it is documented rather
-  than fixed.
+  numbers move with pip resolution and platform, the *structure* (the OCR
+  roots add most of the union — ≈71% in this run — and preload excludes the
+  OCR engine) is the durable claim.
 - Other partial-install states (e.g. `pillow` built without WebP, missing
   `pypdfium2` pdfium binary) are not enumerated; each surfaces through the
   same crash→generic-422 contract measured for `pypdf`.

@@ -81,16 +81,19 @@ def _deps_for(dist: dict, extras: tuple[str, ...]) -> list[Requirement]:
 
 
 def closure(root: Requirement, dists: dict[str, dict]) -> set[str]:
-    seen = set()
-    stack = [(canonicalize_name(root.name), tuple(sorted(root.extras)))]
+    extras_by_name = {}
+    stack = [(canonicalize_name(root.name), set(root.extras))]
     while stack:
         key, extras = stack.pop()
-        if key in seen or key not in dists:
+        if key not in dists:
             continue
-        seen.add(key)
-        for req in _deps_for(dists[key], extras):
-            stack.append((canonicalize_name(req.name), ()))
-    return seen
+        merged = extras_by_name.get(key, set()) | extras
+        if extras_by_name.get(key) == merged:
+            continue
+        extras_by_name[key] = merged
+        for req in _deps_for(dists[key], tuple(sorted(merged))):
+            stack.append((canonicalize_name(req.name), set(req.extras)))
+    return set(extras_by_name)
 
 
 def main() -> int:
