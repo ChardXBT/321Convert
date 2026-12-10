@@ -285,15 +285,16 @@ def test_app_missing_output_after_commit_is_crash(client, process_mode, monkeypa
 # --- OS boundary: what happens when the parent itself dies -----------------
 
 
-def test_sigkilled_parent_leaves_tempdir_until_os_reaper():
+def test_sigkilled_parent_leaves_tempdir_without_app_cleanup():
     """Filesystem/OS boundary evidence.
 
     ``TemporaryDirectory`` cleanup runs in the request thread; a parent killed
     by SIGKILL mid-conversion cannot run it, so the ``321convert-*`` directory
-    -- upload, partial output, everything -- survives until the OS temp
-    reaper removes it. This test reproduces that with a real subprocess (real
-    Flask test-client application request, real forkserver child, real SIGKILL to the whole
-    process group), records the leftover bytes, then cleans up after itself.
+    -- upload, partial output, everything -- is still present immediately after
+    the parent's death. This test reproduces that with a real subprocess (real
+    Flask test-client application request, real forkserver child, real SIGKILL
+    to the whole process group), records the leftover bytes, then cleans up
+    after itself.
 
     What it establishes: the no-publish guarantee covers worker interruption
     only while the parent lives; parent death is outside it. It does NOT

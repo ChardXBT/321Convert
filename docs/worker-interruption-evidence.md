@@ -35,7 +35,7 @@ are the generated samples in `tests/samples.py`.
 | Post-commit, missing output | child reports success for a path never written | app `is_file()` guard -> `ConversionCrashed("NoOutput")` -> 422 | `test_app_missing_output_after_commit_is_crash` |
 | Restart, dead idle slot | pre-spawned idle worker found dead | discarded, closed, joined; fresh worker serves the call | `test_take_idle_discards_dead_worker` (tests/test_runner.py) |
 | Restart, after interruption | any of the above | the next `runner.run` / POST succeeds | recovery half of the tests above |
-| Parent death | whole process group SIGKILLed mid-request | `321convert-*` temp dir with upload + partial output survives until the OS temp reaper; the test removes it | `test_sigkilled_parent_leaves_tempdir_until_os_reaper` |
+| Parent death | whole process group SIGKILLed mid-request | `321convert-*` temp dir with upload + partial output is still present immediately after parent death; the test removes it | `test_sigkilled_parent_leaves_tempdir_without_app_cleanup` |
 
 Protocol-level decode coverage (mocked pipes) lives in
 `tests/test_worker_protocol.py`, including the EOF-after-`poll` branch
@@ -63,7 +63,8 @@ Protocol-level decode coverage (mocked pipes) lives in
 - **The guarantee ends at parent death.** `TemporaryDirectory` cleanup runs
   in the request thread; SIGKILL cannot run it. The subprocess test kills a
   real parent mid-conversion and finds the leftover directory byte-for-byte.
-  Nothing reclaims it except the OS temp reaper — outside this codebase.
+  The dead application cannot reclaim it; any later removal is external to this
+  codebase (manual cleanup or an OS/system tmp cleaner, if one is configured).
 
 ## What it does not establish
 
