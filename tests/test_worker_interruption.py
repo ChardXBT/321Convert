@@ -14,6 +14,7 @@ here is a whole-system guarantee.
 """
 
 import inspect
+import io
 import multiprocessing
 import os
 import shutil
@@ -28,7 +29,7 @@ import pytest
 from PIL import Image
 
 from core import config, runner
-from core.errors import ConversionCrashed, ConversionTimeout
+from core.errors import ConversionCrashed, ConversionError, ConversionTimeout
 from tests import samples, worker_fakes
 
 # Generous vs. the ~0.5 s a forkserver child needs to boot, recv the job and
@@ -80,13 +81,20 @@ def _assert_workers_reaped(timeout=10.0):
 def _assert_valid_jpg(path):
     with Image.open(path) as image:
         assert image.format == "JPEG"
+        image.load()
+
+
+def _assert_valid_jpg_bytes(data):
+    with Image.open(io.BytesIO(data)) as image:
+        assert image.format == "JPEG"
+        image.load()
 
 
 # --- runner level: the outcome never becomes a result ---------------------
 
 
 def test_timeout_never_returns_partial_output(process_mode, monkeypatch, tmp_path):
-    """Pre-commit cancellation: SIGKILL mid-write -> ConversionTimeout.
+    """Pre-commit cancellation: SIGKILL after a partial write -> ConversionTimeout.
 
     Filesystem evidence: the truncated file the child left at ``output_path``
     is exactly the fake's partial bytes -- it exists on disk but was never
@@ -120,6 +128,24 @@ def test_crash_before_commit_never_returns_partial_output(process_mode, monkeypa
         runner.run("image", "png", _png(tmp_path), output, {})
 
     assert output.read_bytes() == worker_fakes.PARTIAL_PNG
+    _assert_workers_reaped()
+
+    _restore_worker(monkeypatch)
+    result = runner.run("image", "jpg", _png(tmp_path), tmp_path / "out2.jpg", {})
+    assert result.extension == "jpg"
+    _assert_valid_jpg(result.path)
+
+
+def test_error_after_partial_write_never_returns_output(process_mode, monkeypatch, tmp_path):
+    """Terminal failure with partial output: a user error is raised, the
+    truncated file stays unpublished, and the next call recovers."""
+    _install_fake(monkeypatch, worker_fakes.error_after_partial_write)
+    output = tmp_path / "out.jpg"
+
+    with pytest.raises(ConversionError, match="could not be converted"):
+        runner.run("image", "jpg", _png(tmp_path), output, {})
+
+    assert output.read_bytes() == worker_fakes.PARTIAL_JPEG
     _assert_workers_reaped()
 
     _restore_worker(monkeypatch)
@@ -196,7 +222,7 @@ def test_app_timeout_publishes_nothing_and_recovers(client, process_mode, monkey
     monkeypatch.setattr(runner, "run", real_run)
     retry = samples.convert(client, "y.png", samples.png(), "jpg")
     assert retry.status_code == 200
-    assert retry.data.startswith(b"\xff\xd8\xff")
+    _assert_valid_jpg_bytes(retry.data)
 
 
 def test_app_crash_before_commit_publishes_nothing(client, process_mode, monkeypatch):
@@ -216,6 +242,23 @@ def test_app_crash_before_commit_publishes_nothing(client, process_mode, monkeyp
     _assert_workers_reaped()
 
 
+def test_app_error_after_partial_write_publishes_nothing(client, process_mode, monkeypatch):
+    """End-to-end terminal failure after a partial write: 422, request temp
+    dir cleaned, no partial file bytes in the response."""
+    _install_fake(monkeypatch, worker_fakes.error_after_partial_write)
+    seen, _real_run = _spy_on_output(monkeypatch)
+
+    response = samples.convert(client, "x.png", samples.png(), "jpg")
+
+    assert response.status_code == 422
+    assert response.get_json()["success"] is False
+    assert seen["existed"] is True
+    assert seen["head"] == worker_fakes.PARTIAL_JPEG[:16]
+    assert worker_fakes.PARTIAL_JPEG not in response.data
+    assert not seen["directory"].exists()
+    _assert_workers_reaped()
+
+
 def test_app_committed_output_survives_worker_death(client, process_mode, monkeypatch):
     """Post-commit at the HTTP boundary: worker dies after reporting success;
     the complete committed file is still served."""
@@ -225,7 +268,7 @@ def test_app_committed_output_survives_worker_death(client, process_mode, monkey
 
     assert response.status_code == 200
     assert response.mimetype == "image/jpeg"
-    assert response.data.startswith(b"\xff\xd8\xff")
+    _assert_valid_jpg_bytes(response.data)
 
 
 def test_app_missing_output_after_commit_is_crash(client, process_mode, monkeypatch):
@@ -249,7 +292,7 @@ def test_sigkilled_parent_leaves_tempdir_until_os_reaper():
     by SIGKILL mid-conversion cannot run it, so the ``321convert-*`` directory
     -- upload, partial output, everything -- survives until the OS temp
     reaper removes it. This test reproduces that with a real subprocess (real
-    HTTP entry point, real forkserver child, real SIGKILL to the whole
+    Flask test-client application request, real forkserver child, real SIGKILL to the whole
     process group), records the leftover bytes, then cleans up after itself.
 
     What it establishes: the no-publish guarantee covers worker interruption

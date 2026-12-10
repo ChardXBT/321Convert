@@ -33,6 +33,21 @@ def exit_after_partial_write(job_conn, result_conn):
     os._exit(1)
 
 
+def error_after_partial_write(job_conn, result_conn):
+    """Terminal user error after a partial write: reported, never returned."""
+    output_path = _output_path(job_conn)
+    output_path.write_bytes(PARTIAL_JPEG)
+    result_conn.send(
+        {
+            "ok": False,
+            "user_message": "The file could not be converted.",
+            "error_type": "ConversionError",
+        }
+    )
+    result_conn.close()
+    os._exit(0)
+
+
 def report_missing_output(job_conn, result_conn):
     """Post-commit anomaly: claim success for a file that was never written."""
     output_path = _output_path(job_conn)

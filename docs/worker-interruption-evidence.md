@@ -2,33 +2,35 @@
 
 What `tests/test_worker_interruption.py` (with `tests/worker_fakes.py`)
 establishes about `core/runner.py` and the request path in `app.py`, and —
-equally important — what it does not establish. Companion to the finite slot
-model in `docs/runner-finite-model.md` (issue #36): that model covers slot
-acquisition, terminal disposition and release ordering; this file covers the
-filesystem side of worker interruption.
+equally important — what it does not establish. Issue #36's finite slot model
+is separate work: that model covers slot acquisition, terminal disposition and
+release ordering; this file covers the filesystem side of worker interruption.
 
 ## The commit point
 
 A conversion has exactly one commit point: the child's single
 `result_conn.send(...)` in `core/runner.py` (`_worker_main`). Everything the
 child does before that send — decoding the input, writing `output_path` — is
-uncommitted and can be interrupted at any byte boundary. Everything after it
-is committed: converters return only after the output file is fully written
-and closed, so a delivered `ok: true` message implies a complete file at the
-reported path. The parent treats pipe EOF, timeout, crash and malformed
-messages as `ConversionCrashed`/`ConversionTimeout`, never as a result
-(`_decode_message`, `tests/test_worker_protocol.py`).
+uncommitted and can be interrupted at any byte boundary. First-party
+converters are synchronous: they write and close the output before constructing
+`ConversionResult`, so a truthful `ok: true` report is made only after that
+write. The runner cannot independently prove that the bytes form a valid output
+file; the app does reject a reported path that is missing. The parent treats
+pipe EOF, timeout, crash and malformed messages as
+`ConversionCrashed`/`ConversionTimeout`, never as a result (`_decode_message`,
+`tests/test_worker_protocol.py`).
 
 ## Cases shown
 
-All cases run real child processes (`forkserver` on Linux, `spawn` elsewhere)
-with fake worker mains installed via `runner._worker_main`; inputs are the
-generated samples in `tests/samples.py`.
+All cases run real child processes (`forkserver` where available, `spawn`
+otherwise) with fake worker mains installed via `runner._worker_main`; inputs
+are the generated samples in `tests/samples.py`.
 
 | Case | Interruption | Expected | Test |
 |------|--------------|----------|------|
 | Pre-commit, timeout | child writes truncated output, hangs; parent `CONVERSION_TIMEOUT` fires, `proc.kill()` | `ConversionTimeout`; truncated file on disk is never returned; next call converts | `test_timeout_never_returns_partial_output`, `test_app_timeout_publishes_nothing_and_recovers` |
 | Pre-commit, silent exit | child writes truncated output, `os._exit(1)` without sending | pipe EOF -> `ConversionCrashed`; partial file never returned; next call recovers | `test_crash_before_commit_never_returns_partial_output`, `test_app_crash_before_commit_publishes_nothing` |
+| Terminal failure, partial output | child writes truncated output, then reports a user error | `ConversionError`; partial file never returned or published; next call recovers | `test_error_after_partial_write_never_returns_output`, `test_app_error_after_partial_write_publishes_nothing` |
 | Post-commit, worker death | child writes complete output, sends result, dies | committed result still returned; file decodes as a complete JPEG; HTTP 200 serves it | `test_committed_result_survives_worker_death`, `test_app_committed_output_survives_worker_death` |
 | Post-commit, missing output | child reports success for a path never written | app `is_file()` guard -> `ConversionCrashed("NoOutput")` -> 422 | `test_app_missing_output_after_commit_is_crash` |
 | Restart, dead idle slot | pre-spawned idle worker found dead | discarded, closed, joined; fresh worker serves the call | `test_take_idle_discards_dead_worker` (tests/test_runner.py) |
@@ -49,10 +51,12 @@ Protocol-level decode coverage (mocked pipes) lives in
   and the directory is gone afterwards. At runner level the same truncated
   bytes sit in `tmp_path` unpublished because `run` raised instead of
   returning a `ConversionResult`.
-- **Committed output is complete.** `report_complete_then_exit` writes a real
-  JPEG, sends the result, then dies; the parent still returns it and Pillow
-  decodes it. This matches the code order in every converter: file write
-  finishes before `ConversionResult` is constructed and sent.
+- **Committed output is complete for the exercised success path.**
+  `report_complete_then_exit` writes a real JPEG, sends the result, then dies;
+  the parent still returns it and Pillow fully decodes it. This exercises the
+  first-party converter contract — file write finishes before `ConversionResult`
+  is constructed and sent — for one generated image conversion; it is not a
+  proof of every converter or output format.
 - **Workers do not survive interruption.** `proc.kill()` + `join` in
   `_run_process`'s `finally`, plus `_assert_workers_reaped`, show no child
   outlives a timeout or crash; the next call gets a fresh worker.
@@ -69,8 +73,8 @@ Protocol-level decode coverage (mocked pipes) lives in
 - It does not prove the absence of partial publication under *every*
   interleaving — e.g. a parent killed between `recv` and response build, or a
   child that reports a path outside the request temp dir. The protocol trusts
-  the child's reported path; converters are first-party code, so a hostile
-  child is out of scope.
+  the child's reported path and the first-party converter contract; it cannot
+  validate output completeness generically, so a hostile child is out of scope.
 - Filesystem durability (`fsync`, power loss) is not tested; evidence is
   page-cache level only.
 - No whole-system guarantee is inferred: real deployments add gunicorn
