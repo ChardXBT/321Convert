@@ -68,6 +68,30 @@ def test_user_password_pdf_rejected(client):
     assert b"password-protected" in response.data
 
 
+@pytest.mark.parametrize(
+    ("text", "expected_ocr_calls"),
+    [
+        ("hi", 1),
+        ("12345678901", 1),
+        ("123456789012", 0),
+        ("ab cd ef gh", 1),
+    ],
+)
+def test_pdf_ocr_text_threshold(client, monkeypatch, text, expected_ocr_calls):
+    from conversions import ocr
+
+    calls = []
+
+    def fake_recognize(_image):
+        calls.append(1)
+        return ""
+
+    monkeypatch.setattr(ocr, "recognize", fake_recognize)
+    response = samples.convert(client, "threshold.pdf", samples.pdf_text([text]), "txt")
+    assert response.status_code == 200
+    assert len(calls) == expected_ocr_calls
+
+
 @pytest.mark.ocr
 def test_blank_pdf_notes_no_text(client):
     response = samples.convert(client, "blank.pdf", samples.pdf_blank(), "txt")
