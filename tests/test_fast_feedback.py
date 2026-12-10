@@ -1,0 +1,118 @@
+"""Unit tests for scripts/test_fast.py."""
+
+import importlib.util
+import subprocess
+import threading
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("test_fast", ROOT / "scripts" / "test_fast.py")
+assert SPEC is not None and SPEC.loader is not None
+test_fast = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(test_fast)
+
+
+def _completed(command, returncode=0, stdout=""):
+    return subprocess.CompletedProcess(command, returncode, stdout)
+
+
+def _node_available(monkeypatch, available=True):
+    monkeypatch.setattr(
+        test_fast.shutil,
+        "which",
+        lambda _name: "/usr/bin/node" if available else None,
+    )
+
+
+def test_commands_run_concurrently(monkeypatch):
+    _node_available(monkeypatch)
+    barrier = threading.Barrier(2)
+    commands = []
+
+    def fake_run(command, env):
+        commands.append(command)
+        barrier.wait(timeout=5)
+        return _completed(command)
+
+    monkeypatch.setattr(test_fast, "run", fake_run)
+    assert test_fast.main() == 0
+    assert len(commands) == 2
+
+
+def test_outputs_keep_command_order_and_first_failure_returns(monkeypatch, capsys):
+    _node_available(monkeypatch)
+    node_finished = threading.Event()
+
+    def fake_run(command, env):
+        if "pytest" in command:
+            node_finished.wait(timeout=5)
+            return _completed(command, returncode=3, stdout="pytest output\n")
+        node_finished.set()
+        return _completed(command, returncode=7, stdout="node output\n")
+
+    monkeypatch.setattr(test_fast, "run", fake_run)
+    assert test_fast.main() == 3
+    output = capsys.readouterr().out
+    assert "pytest output" in output
+    assert "node output" in output
+    assert output.index("pytest output") < output.index("node output")
+
+
+def test_missing_node_reports_skip_without_running_frontend(monkeypatch, capsys):
+    _node_available(monkeypatch, available=False)
+    commands = []
+
+    def fake_run(command, env):
+        commands.append(command)
+        return _completed(command)
+
+    monkeypatch.setattr(test_fast, "run", fake_run)
+    assert test_fast.main() == 0
+    assert len(commands) == 1
+    assert all("--test" not in command for command in commands)
+    assert "node is not installed; frontend fast tests skipped" in capsys.readouterr().out
+
+
+def test_child_timeout_is_bounded_and_reported(monkeypatch):
+    def raise_timeout(command, **kwargs):
+        assert kwargs["timeout"] == 60
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"], output=b"partial output\n")
+
+    monkeypatch.setattr(test_fast.subprocess, "run", raise_timeout)
+    result = test_fast.run(["tool"], {})
+    assert result.returncode == 124
+    assert "partial output" in result.stdout
+    assert "timed out after 60 seconds" in result.stdout
+
+
+def test_child_start_failure_is_reported(monkeypatch):
+    def raise_oserror(*_args, **_kwargs):
+        raise OSError("missing executable")
+
+    monkeypatch.setattr(test_fast.subprocess, "run", raise_oserror)
+    result = test_fast.run(["missing-tool"], {})
+    assert result.returncode == 127
+    assert "could not start missing-tool" in result.stdout
+    assert "missing executable" in result.stdout
+
+
+def test_pytest_user_addopts_do_not_change_the_selection(monkeypatch):
+    _node_available(monkeypatch, available=False)
+    environments = []
+
+    def fake_run(command, env):
+        environments.append(env.copy())
+        return _completed(command)
+
+    monkeypatch.setenv("PYTEST_ADDOPTS", "--maxfail=1")
+    monkeypatch.setenv("PYTEST_PLUGINS", "third_party_plugin")
+    monkeypatch.setattr(test_fast, "run", fake_run)
+    assert test_fast.main() == 0
+    assert environments
+    for env in environments:
+        assert "PYTEST_ADDOPTS" not in env
+        assert "PYTEST_PLUGINS" not in env
+        assert env["PYTHONHASHSEED"] == "1"
+        assert env["PYTHONDONTWRITEBYTECODE"] == "1"
+        assert env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] == "1"
+        assert env["CONVERSION_ISOLATION"] == "inline"

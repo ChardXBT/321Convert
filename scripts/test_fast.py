@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+CHILD_TIMEOUT_SECONDS = 60
 PYTEST_FILES = [
     "tests/test_api.py",
     "tests/test_registry.py",
@@ -21,20 +22,44 @@ NODE_FILES = [
 ]
 
 
+def _captured_text(output) -> str:
+    if output is None:
+        return ""
+    if isinstance(output, bytes):
+        return output.decode("utf-8", errors="replace")
+    return str(output)
+
+
 def run(command, env):
-    return subprocess.run(  # noqa: S603 -- fixed executables and repo-local files
-        command,
-        cwd=ROOT,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        check=False,
-    )
+    try:
+        return subprocess.run(  # noqa: S603 -- fixed executables and repo-local files
+            command,
+            cwd=ROOT,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=CHILD_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        output = _captured_text(exc.stdout)
+        if output and not output.endswith("\n"):
+            output += "\n"
+        output += f"timed out after {CHILD_TIMEOUT_SECONDS} seconds\n"
+        return subprocess.CompletedProcess(command, 124, output)
+    except OSError as exc:
+        return subprocess.CompletedProcess(
+            command,
+            127,
+            f"could not start {command[0]}: {exc}\n",
+        )
 
 
 def main() -> int:
     env = os.environ.copy()
+    env.pop("PYTEST_ADDOPTS", None)
+    env.pop("PYTEST_PLUGINS", None)
     env.update(
         {
             "PYTHONHASHSEED": "1",

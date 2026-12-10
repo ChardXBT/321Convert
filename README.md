@@ -177,10 +177,11 @@ python scripts/capture_screenshots.py [--base-url URL]   # refresh docs/screensh
 ```
 
 `python scripts/test_fast.py` runs the fast-marked pytest checks and the Node frontend state
-tests in parallel with `PYTHONHASHSEED=1`, bytecode writes off, conversion isolation forced inline
-and third-party pytest plugin autoload off. Output is grouped in a fixed order after both finish.
-It is a smoke tier only: `pytest -q` remains the full default suite, and `pytest -m e2e -q`
-remains the browser suite.
+tests in parallel with `PYTHONHASHSEED=1`, bytecode writes off, conversion isolation forced inline,
+third-party pytest plugin autoload off, and user `PYTEST_ADDOPTS`/`PYTEST_PLUGINS` settings excluded.
+Each child has a 60-second timeout; output is grouped in a fixed order after both finish. It is a
+smoke tier only: `pytest -q` remains the full default suite, and `pytest -m e2e -q` remains the
+browser suite.
 
 CI runs the same full steps on Python 3.12 and 3.13, a Gunicorn smoke test that boots the exact
 production command and converts files through it, and `pip-audit`; Dependabot keeps
