@@ -8,6 +8,7 @@ upload or invokes a converter/parser.
 import argparse
 import hashlib
 import json
+import math
 import platform
 import random
 import time
@@ -29,6 +30,9 @@ _TEXT_CORPUS = (
     "ordinary user input gamma-42 delta_7 quarterly summary "
     "plain words with spaces hyphenated-value underscored_value "
     "and digits 0123456789 for length boundary checks "
+) * 6
+_UNICODE_TEXT_CORPUS = (
+    "café naïve façade 数据表 标题 中文 日本語 한국어 ordinary unicode input grüße ελληνικά 2026 "
 ) * 6
 _NONNUMERIC = ("abc", "1.5", "12x", "1e3", "one")
 _BLANK_STRINGS = ("", " ", "   ", "\t", " \t")
@@ -223,6 +227,7 @@ def integer_value(rng, meta):
             ("valid", 34),
             ("below", 7),
             ("above", 7),
+            ("huge", 3),
             ("nonnumeric", 8),
         ),
     )
@@ -243,17 +248,20 @@ def integer_value(rng, meta):
         number = rng.randint(minimum, maximum)
     elif mode == "below":
         number = minimum - rng.randint(1, 25)
+    elif mode == "huge":
+        magnitude = rng.randint(10**49, 10**99)
+        number = magnitude if rng.randrange(2) else -magnitude
     else:
         number = maximum + rng.randint(1, 25)
     return format_integer(rng, number), mode
 
 
-def ordinary_text(rng, length):
-    if length >= len(_TEXT_CORPUS):
-        repeats = length // len(_TEXT_CORPUS) + 1
-        return (_TEXT_CORPUS * repeats)[:length]
-    start = rng.randrange(len(_TEXT_CORPUS) - length + 1)
-    return _TEXT_CORPUS[start : start + length]
+def ordinary_text(rng, length, corpus=_TEXT_CORPUS):
+    if length >= len(corpus):
+        repeats = length // len(corpus) + 1
+        return (corpus * repeats)[:length]
+    start = rng.randrange(len(corpus) - length + 1)
+    return corpus[start : start + length]
 
 
 def with_text_edges(text):
@@ -274,6 +282,7 @@ def string_value(rng, meta):
             ("ordinary", 38),
             ("max_length", 10),
             ("overlong", 10),
+            ("unicode", 10),
             ("whitespace_wrapped", 14),
         ),
     )
@@ -283,6 +292,21 @@ def string_value(rng, meta):
         return _BLANK_STRINGS[rng.randrange(len(_BLANK_STRINGS))], mode
 
     max_length = meta["max_length"] or 80
+    if mode == "unicode":
+        boundary = rng.randrange(3)
+        if boundary == 0:
+            length = rng.randint(1, min(40, max_length))
+        elif boundary == 1:
+            length = max_length
+        else:
+            length = max_length + rng.randint(1, 20)
+        text = ordinary_text(rng, length, _UNICODE_TEXT_CORPUS)
+        if boundary != 0:
+            text = with_text_edges(text)
+        if rng.randrange(3) == 0:
+            text = f"  {text}  "
+        return text, mode
+
     if mode == "max_length":
         length = max_length
     elif mode == "overlong":
@@ -463,6 +487,11 @@ def check_case(model, case):
 
 
 def run_property_check(seed=DEFAULT_SEED, iterations=DEFAULT_ITERATIONS, max_seconds=DEFAULT_MAX_SECONDS):
+    if iterations < 0:
+        raise ValueError("iterations must be non-negative")
+    if not math.isfinite(max_seconds) or max_seconds < 0:
+        raise ValueError("time box seconds must be finite and non-negative")
+
     rng = random.Random(seed)  # noqa: S311 -- deterministic checker input, not a security use
     model = DescriptorModel(registry.describe())
     pair_bag = SeededBag(rng, model.pairs)
