@@ -165,10 +165,10 @@ def _measure(family: str, target: str, input_path: str) -> None:
                 extension=result.extension,
                 bytes=Path(result.path).stat().st_size,
             )
-    elapsed_ms = (time.perf_counter() - started) * 1000
+        elapsed_ms = (time.perf_counter() - started) * 1000
+        after_modules = set(sys.modules)
+        after = _state()
 
-    after_modules = set(sys.modules)
-    after = _state()
     added_modules = after_modules - before_modules
     outcome.update(
         before=before,
