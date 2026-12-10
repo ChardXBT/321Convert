@@ -176,12 +176,14 @@ pytest -m e2e -q             # browser tests against a live local server
 python scripts/capture_screenshots.py [--base-url URL]   # refresh docs/screenshots
 ```
 
-`python scripts/test_fast.py` runs the fast-marked pytest checks and the Node frontend state
-tests in parallel with fixed hash seed, UTF-8 Python I/O, bytecode writes off, conversion isolation
-forced inline, third-party pytest plugin autoload off, and user `PYTEST_ADDOPTS`/`PYTEST_PLUGINS`
-settings excluded. Each child has a 60-second timeout; output is grouped in a fixed order after both
-finish. It is a smoke tier only: `pytest -q` remains the full default suite, and `pytest -m e2e -q`
-remains the browser suite.
+`python scripts/test_fast.py` runs the fast-marked pytest checks and, when Node is installed,
+the Node frontend state tests in parallel with fixed hash seed, UTF-8 Python I/O, bytecode writes
+off, conversion isolation forced inline, third-party pytest plugin autoload off, user
+`PYTEST_ADDOPTS`/`PYTEST_PLUGINS` settings excluded, and Python/Node runner input overrides
+(`PYTHONHOME`, `PYTHONPATH`, `NODE_OPTIONS`) excluded. Node test files run serially for stable
+ordering. Each child has a 60-second timeout; output is grouped in a fixed order after both finish.
+When Node is absent the frontend portion is explicitly reported as skipped. It is a smoke tier only:
+`pytest -q` remains the full default suite, and `pytest -m e2e -q` remains the browser suite.
 
 CI runs the same full steps on Python 3.12 and 3.13, a Gunicorn smoke test that boots the exact
 production command and converts files through it, and `pip-audit`; Dependabot keeps

@@ -126,3 +126,27 @@ def test_pytest_user_addopts_do_not_change_the_selection(monkeypatch):
         assert env["PYTHONIOENCODING"] == "utf-8"
         assert env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] == "1"
         assert env["CONVERSION_ISOLATION"] == "inline"
+
+
+def test_runner_input_overrides_are_excluded_and_node_order_is_controlled(monkeypatch):
+    _node_available(monkeypatch)
+    commands = []
+    environments = []
+
+    def fake_run(command, env):
+        commands.append(command)
+        environments.append(env.copy())
+        return _completed(command)
+
+    monkeypatch.setenv("NODE_OPTIONS", "--require foreign-injected")
+    monkeypatch.setenv("PYTHONPATH", "foreign-pythonpath")
+    monkeypatch.setenv("PYTHONHOME", "foreign-pythonhome")
+    monkeypatch.setattr(test_fast, "run", fake_run)
+    assert test_fast.main() == 0
+    node_command = next(command for command in commands if "--test" in command)
+    assert "--test-concurrency=1" in node_command
+    assert environments
+    for env in environments:
+        assert "NODE_OPTIONS" not in env
+        assert "PYTHONPATH" not in env
+        assert "PYTHONHOME" not in env

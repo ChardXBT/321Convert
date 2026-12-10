@@ -62,6 +62,9 @@ def main() -> int:
     env = os.environ.copy()
     env.pop("PYTEST_ADDOPTS", None)
     env.pop("PYTEST_PLUGINS", None)
+    env.pop("NODE_OPTIONS", None)
+    env.pop("PYTHONHOME", None)
+    env.pop("PYTHONPATH", None)
     env.update(
         {
             "PYTHONHASHSEED": "1",
@@ -74,7 +77,7 @@ def main() -> int:
     commands = [[sys.executable, "-m", "pytest", "-q", "-m", "fast", *PYTEST_FILES]]
     node = shutil.which("node")
     if node is not None:
-        commands.append([node, "--test", *NODE_FILES])
+        commands.append([node, "--test", "--test-concurrency=1", *NODE_FILES])
     for command in commands:
         print("+ " + shlex.join(str(part) for part in command), flush=True)
 
