@@ -1,10 +1,12 @@
-"""Sample file builders for the test suite. Every function returns BytesIO
-positioned at 0, holding a complete file."""
+"""Sample file builders for the test suite. Functions return BytesIO positioned
+at 0 with a complete file, except ``scanned_page`` which returns the source PIL
+image for tests that need to transform it first."""
 
 import io
 import struct
 import zlib
 from datetime import datetime
+from pathlib import Path
 
 
 def _bytes(data: bytes) -> io.BytesIO:
@@ -16,6 +18,43 @@ def png(size=(20, 10), mode="RGB", color=(200, 30, 40)) -> io.BytesIO:
 
     buffer = io.BytesIO()
     Image.new(mode, size, color).save(buffer, "PNG")
+    buffer.seek(0)
+    return buffer
+
+
+SCANNED_FONT_PATH = Path(__file__).resolve().parent.parent / "conversions" / "fonts" / "DejaVuSans.ttf"
+SCANNED_LINES = [
+    "INVOICE TOTAL 1234 USD",
+    "Scanned document line two",
+    "Another row of text here",
+    "Reference number 987654",
+    "Final scanned line five",
+]
+
+
+def scanned_page():
+    """One deterministic synthetic scanned page as a PIL image."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    image = Image.new("RGB", (1240, 1754), "white")
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.truetype(str(SCANNED_FONT_PATH), 30)
+    for index, line in enumerate(SCANNED_LINES):
+        draw.text((80, 120 + index * 80), line, fill="black", font=font)
+    return image
+
+
+def scanned_png() -> io.BytesIO:
+    buffer = io.BytesIO()
+    scanned_page().save(buffer, "PNG")
+    buffer.seek(0)
+    return buffer
+
+
+def scanned_pdf(pages: int = 1) -> io.BytesIO:
+    images = [scanned_page() for _ in range(pages)]
+    buffer = io.BytesIO()
+    images[0].save(buffer, "PDF", save_all=pages > 1, append_images=images[1:])
     buffer.seek(0)
     return buffer
 
@@ -414,7 +453,7 @@ def pdf_text(pages=None) -> io.BytesIO:
 
     pages = pages or ["first page text", "second page text"]
     buffer = io.BytesIO()
-    pdf = canvas.Canvas(buffer, pagesize=A4)
+    pdf = canvas.Canvas(buffer, pagesize=A4, invariant=True)
     for index, line in enumerate(pages):
         pdf.drawString(72, 720, line)
         if index < len(pages) - 1:
