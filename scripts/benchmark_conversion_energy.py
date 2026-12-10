@@ -535,6 +535,7 @@ def package_versions() -> dict:
         "xhtml2pdf",
         "python-docx",
         "pypdf",
+        "reportlab",
         "nh3",
         "Markdown",
         "rapidocr",
@@ -637,11 +638,21 @@ def orchestrate(args) -> int:
         return 0
 
 
+def positive_int(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be a positive integer") from exc
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return number
+
+
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", help="write the JSON report to this path instead of stdout")
-    parser.add_argument("--cold-repetitions", type=int, default=3)
-    parser.add_argument("--warm-repetitions", type=int, default=5)
+    parser.add_argument("--cold-repetitions", type=positive_int, default=3)
+    parser.add_argument("--warm-repetitions", type=positive_int, default=5)
     parser.add_argument(
         "--worker-mode", choices=["inline-cold", "inline-warm", "process-cold", "process-warm"]
     )
