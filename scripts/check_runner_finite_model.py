@@ -287,6 +287,7 @@ def starvation_event_mask(action: Action) -> int:
 
 
 def repeated_busy_starvation_cycle_exists_within(edges: tuple[Edge, ...], max_depth: int) -> bool:
+    _validate_non_negative_integer("max_depth", max_depth)
     states = {before for before, _, _ in edges}
     outgoing = defaultdict(list)
     for before, action, after in edges:

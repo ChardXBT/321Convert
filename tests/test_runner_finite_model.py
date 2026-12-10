@@ -83,6 +83,18 @@ def test_out_of_order_terminal_actions_are_rejected(action):
         step((WAITING,), action, capacity=1)
 
 
+@pytest.mark.parametrize("max_depth", [-1, None, 1.5, True])
+def test_starvation_search_depth_must_be_nonnegative_integer(max_depth):
+    _, edges = enumerate_model(clients=2, capacity=1)
+    with pytest.raises(ValueError, match="max_depth must be a non-negative integer"):
+        repeated_busy_starvation_cycle_exists_within(edges, max_depth=max_depth)
+
+
+def test_starvation_search_zero_depth_is_empty():
+    _, edges = enumerate_model(clients=2, capacity=1)
+    assert not repeated_busy_starvation_cycle_exists_within(edges, max_depth=0)
+
+
 @pytest.mark.parametrize("outcome", [Outcome.SUCCESS, Outcome.USER_ERROR, Outcome.CRASH])
 def test_collected_terminal_worker_result_releases_same_outcome(outcome):
     state = step((RUNNING,), Action(ActionKind.WORKER_RESULT, 0, outcome), capacity=1)
