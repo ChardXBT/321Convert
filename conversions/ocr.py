@@ -81,7 +81,10 @@ def _memory_error(exc: Exception) -> bool:
 
 def recognize(image) -> str:
     """OCR one PIL image; returns recognised lines joined with newlines."""
-    import numpy as np
+    try:
+        import numpy as np
+    except ImportError as exc:
+        raise ConversionError("Text recognition is unavailable right now.") from exc
 
     if max(image.size) > MAX_OCR_SIDE:
         scaled = image.copy()

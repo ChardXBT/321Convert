@@ -107,7 +107,7 @@ def test_image_family_without_heif_backend(tmp_path):
             assert "could not be read" in row["message"] or "not available" in row["message"], row
 
 
-@pytest.mark.parametrize("blocked", ["rapidocr", "onnxruntime", "cv2"])
+@pytest.mark.parametrize("blocked", ["rapidocr", "onnxruntime", "cv2", "numpy"])
 def test_ocr_backend_absent_is_user_error(tmp_path, blocked):
     """Any missing piece of the OCR stack surfaces as the documented
     'unavailable' ConversionError, not a crash."""
