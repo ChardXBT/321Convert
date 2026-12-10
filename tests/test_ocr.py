@@ -239,3 +239,33 @@ def test_non_native_ocr_error_is_not_misclassified(client, monkeypatch):
         "The file could not be converted. It may be damaged or unsupported."
     )
     assert b"synthetic-private-marker" not in response.data
+
+
+@pytest.mark.parametrize("image_format", ["PNG", "JPEG"])
+@pytest.mark.parametrize(
+    ("size", "max_dimension", "expected_size"),
+    [
+        ((100, 50), 16, (16, 8)),
+        ((8, 4), 16, (8, 4)),
+        ((2000, 1000), 10000, (1800, 900)),
+    ],
+)
+def test_image_to_txt_honors_max_dimension(
+    client, monkeypatch, size, max_dimension, expected_size, image_format
+):
+    from conversions import ocr
+
+    source = io.BytesIO()
+    Image.new("RGB", size, "white").save(source, image_format)
+    source.seek(0)
+    seen = []
+
+    def capture(image):
+        seen.append(image.size)
+        return "TEXT"
+
+    monkeypatch.setattr(ocr, "recognize", capture)
+    filename = "scan.png" if image_format == "PNG" else "scan.jpg"
+    response = samples.convert(client, filename, source, "txt", max_dimension=max_dimension)
+    assert response.status_code == 200
+    assert seen == [expected_size]
