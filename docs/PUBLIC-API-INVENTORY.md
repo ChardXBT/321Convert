@@ -202,6 +202,11 @@ defaults; booleans are true only for `1`, `true`, `yes`, or `on` after trimming/
 four `os.environ.setdefault` values are operator-overridable process environment defaults inherited
 by children. None of these values is a secret.
 
+Scope: the table inventories first-party settings plus named deployment/platform/runtime variables
+with a direct consumer in the documented development or production entry points. It is not an
+exhaustive list of every generic CPython, Flask, or Gunicorn environment variable. Harness-only
+smoke/CI variables are identified as such and are not counted as public application options.
+
 | Environment value | Default | Render value | Consumer / observable effect |
 | --- | ---: | ---: | --- |
 | `MAX_UPLOAD_BYTES` | 26214400 | 26214400 | Flask request/memory caps; public integer-MiB descriptor; 413 message |
