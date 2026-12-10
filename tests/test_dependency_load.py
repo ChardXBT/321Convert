@@ -2,7 +2,7 @@
 
 The web process and the forkserver preload must stay import-light: converter
 backends (Pillow, pypdf, openpyxl, python-docx, xhtml2pdf, RapidOCR/ONNX) load
-lazily inside the isolated worker, and the OCR stack is never preloaded. When
+lazily inside the isolated worker, and the OCR engine is never preloaded. When
 an optional backend is absent -- pillow-heif in a minimal dev install, or a
 partial RapidOCR install -- conversions must still finish in a user-safe
 ``ConversionError``, never an escaping ``KeyError``/``ImportError``.
@@ -27,7 +27,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # Third-party roots the web tier is allowed to load at startup.
 WEB_STACK = {"flask", "jinja2", "markupsafe", "werkzeug"}
 # Converter backends that must stay out of the forkserver preload: the OCR
-# engine alone is ~235 MiB of wheels and is constructed lazily per worker.
+# engine is the largest lazy dependency and is constructed per worker.
 OCR_STACK = {"rapidocr", "onnxruntime", "cv2"}
 PRELOAD_BACKENDS = {"PIL", "pypdf", "pypdfium2", "openpyxl", "docx", "nh3", "markdown", "xhtml2pdf"}
 
@@ -79,7 +79,7 @@ def test_startup_import_surface_stays_light():
 
 def test_image_family_without_heif_backend(tmp_path):
     """pillow-heif is optional: without it, HEIC in/out degrades to user
-    errors, AVIF still works (Pillow >= 13 reads/writes it natively), and
+    errors, AVIF still works in Pillow wheels with native AVIF support, and
     unreadable input reports the normal message instead of crashing."""
     png_in = _write(tmp_path / "in.png", samples.png().read())
     avif_in = _write(tmp_path / "in.avif", _avif_bytes())
