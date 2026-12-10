@@ -104,40 +104,40 @@ column uses the curated converter/backend root set in
 <!-- lazy-load-measurements:start -->
 Regenerate this section offline from the repository root with `python scripts/measure_lazy_load.py --update-doc docs/dependency-budget.md`.
 
-Reference run: 19.0 s, CPython 3.12.3 on Linux aarch64 (pillow 13.0.0, rapidocr 3.10.0, onnxruntime 1.32.0).
+Reference run: 18.9 s, CPython 3.12.3 on Linux aarch64 (pillow 13.0.0, rapidocr 3.10.0, onnxruntime 1.32.0).
 
 Fresh Python process per row: import `conversions`; snapshot `sys.modules` and Linux `VmRSS`; run one pinned fixture through `core.runner._run_inline` with production-default options; snapshot again. Converter milliseconds exclude process startup and fixture generation and include first-use lazy imports. Values are single-run measurements, not budgets. Reference runtime includes fixture generation and child measurements, but not script interpreter startup or OCR model verification. The Markdown table shows curated backend roots; the JSON report retains every third-party root.
 
 | conversion | fixture | eager third-party roots before | modules before → after (added) | watched backend roots added | Δ RSS MiB | converter ms |
 | --- | --- | --- | ---: | --- | ---: | ---: |
-| image → jpg | tiny.png | none | 154 → 245 (+91) | PIL, pillow_heif | +11.1 | 71 |
-| image → png | tiny.png | none | 154 → 245 (+91) | PIL, pillow_heif | +10.8 | 64 |
-| image → webp | tiny.png | none | 154 → 245 (+91) | PIL, pillow_heif | +11.2 | 63 |
-| image → gif | tiny.png | none | 154 → 245 (+91) | PIL, pillow_heif | +10.8 | 69 |
-| image → bmp | tiny.png | none | 154 → 245 (+91) | PIL, pillow_heif | +10.7 | 60 |
-| image → tiff | tiny.png | none | 154 → 245 (+91) | PIL, pillow_heif | +11.0 | 62 |
-| image → avif | tiny.png | none | 154 → 245 (+91) | PIL, pillow_heif | +13.5 | 63 |
-| image → heic | tiny.png | none | 154 → 245 (+91) | PIL, pillow_heif | +15.4 | 78 |
-| image → ico | tiny.png | none | 154 → 245 (+91) | PIL, pillow_heif | +10.8 | 61 |
-| image → pdf | tiny.png | none | 154 → 297 (+143) | PIL, pillow_heif, reportlab | +16.5 | 92 |
-| image → txt | scan.png | none | 154 → 734 (+580) | PIL, cv2, numpy, onnxruntime, pillow_heif, rapidocr | +135.3 | 2488 |
-| pdf → docx | simple.pdf | none | 154 → 394 (+240) | PIL, cryptography, docx, lxml, pillow_heif, pypdf | +37.7 | 193 |
-| pdf → docx (scanned input) | scan.pdf | none | 154 → 917 (+763) | PIL, cryptography, cv2, docx, lxml, numpy, onnxruntime, pillow_heif, pypdf, pypdfium2, rapidocr | +163.6 | 2638 |
+| image → jpg | tiny.png | none | 154 → 245 (+91) | PIL, pillow_heif | +11.1 | 59 |
+| image → png | tiny.png | none | 154 → 245 (+91) | PIL, pillow_heif | +10.7 | 59 |
+| image → webp | tiny.png | none | 154 → 245 (+91) | PIL, pillow_heif | +11.2 | 60 |
+| image → gif | tiny.png | none | 154 → 245 (+91) | PIL, pillow_heif | +10.8 | 58 |
+| image → bmp | tiny.png | none | 154 → 245 (+91) | PIL, pillow_heif | +10.7 | 61 |
+| image → tiff | tiny.png | none | 154 → 245 (+91) | PIL, pillow_heif | +11.0 | 61 |
+| image → avif | tiny.png | none | 154 → 245 (+91) | PIL, pillow_heif | +13.5 | 62 |
+| image → heic | tiny.png | none | 154 → 245 (+91) | PIL, pillow_heif | +15.4 | 75 |
+| image → ico | tiny.png | none | 154 → 245 (+91) | PIL, pillow_heif | +10.9 | 59 |
+| image → pdf | tiny.png | none | 154 → 297 (+143) | PIL, pillow_heif, reportlab | +16.5 | 98 |
+| image → txt | scan.png | none | 154 → 734 (+580) | PIL, cv2, numpy, onnxruntime, pillow_heif, rapidocr | +135.3 | 2425 |
+| pdf → docx | simple.pdf | none | 154 → 394 (+240) | PIL, cryptography, docx, lxml, pillow_heif, pypdf | +37.7 | 190 |
+| pdf → docx (scanned input) | scan.pdf | none | 154 → 917 (+763) | PIL, cryptography, cv2, docx, lxml, numpy, onnxruntime, pillow_heif, pypdf, pypdfium2, rapidocr | +163.6 | 2634 |
 | pdf → txt | simple.pdf | none | 154 → 281 (+127) | PIL, cryptography, pypdf | +20.3 | 104 |
-| pdf → txt (scanned input) | scan.pdf | none | 154 → 797 (+643) | PIL, cryptography, cv2, numpy, onnxruntime, pypdf, pypdfium2, rapidocr | +147.2 | 2553 |
-| pdf → png | simple.pdf | none | 154 → 223 (+69) | PIL, pypdfium2 | +9.4 | 118 |
-| pdf → jpg | simple.pdf | none | 154 → 223 (+69) | PIL, pypdfium2 | +9.8 | 73 |
-| spreadsheet → csv | simple.xlsx | none | 154 → 460 (+306) | PIL, lxml, numpy, openpyxl | +28.4 | 180 |
+| pdf → txt (scanned input) | scan.pdf | none | 154 → 797 (+643) | PIL, cryptography, cv2, numpy, onnxruntime, pypdf, pypdfium2, rapidocr | +147.4 | 2564 |
+| pdf → png | simple.pdf | none | 154 → 223 (+69) | PIL, pypdfium2 | +9.4 | 117 |
+| pdf → jpg | simple.pdf | none | 154 → 223 (+69) | PIL, pypdfium2 | +9.8 | 72 |
+| spreadsheet → csv | simple.xlsx | none | 154 → 460 (+306) | PIL, lxml, numpy, openpyxl | +28.4 | 168 |
 | spreadsheet → pdf | simple.xlsx | none | 154 → 799 (+645) | PIL, cryptography, lxml, nh3, numpy, openpyxl, pypdf, reportlab, xhtml2pdf | +110.4 | 897 |
-| csv → xlsx | simple.csv | none | 154 → 460 (+306) | PIL, lxml, numpy, openpyxl | +28.8 | 175 |
-| docx → pdf | simple.docx | none | 154 → 653 (+499) | PIL, cryptography, docx, lxml, nh3, pillow_heif, pypdf, reportlab, xhtml2pdf | +106.1 | 829 |
-| docx → txt | simple.docx | none | 154 → 302 (+148) | PIL, docx, lxml, pillow_heif | +24.6 | 105 |
-| docx → html | simple.docx | none | 154 → 302 (+148) | PIL, docx, lxml, pillow_heif | +24.6 | 110 |
-| html → pdf | simple.html | none | 154 → 534 (+380) | PIL, cryptography, lxml, nh3, pypdf, reportlab, xhtml2pdf | +92.7 | 732 |
-| text → pdf | simple.txt | none | 154 → 534 (+380) | PIL, cryptography, lxml, nh3, pypdf, reportlab, xhtml2pdf | +92.2 | 736 |
+| csv → xlsx | simple.csv | none | 154 → 460 (+306) | PIL, lxml, numpy, openpyxl | +28.8 | 177 |
+| docx → pdf | simple.docx | none | 154 → 653 (+499) | PIL, cryptography, docx, lxml, nh3, pillow_heif, pypdf, reportlab, xhtml2pdf | +106.1 | 814 |
+| docx → txt | simple.docx | none | 154 → 302 (+148) | PIL, docx, lxml, pillow_heif | +24.6 | 107 |
+| docx → html | simple.docx | none | 154 → 302 (+148) | PIL, docx, lxml, pillow_heif | +24.6 | 106 |
+| html → pdf | simple.html | none | 154 → 534 (+380) | PIL, cryptography, lxml, nh3, pypdf, reportlab, xhtml2pdf | +92.7 | 771 |
+| text → pdf | simple.txt | none | 154 → 534 (+380) | PIL, cryptography, lxml, nh3, pypdf, reportlab, xhtml2pdf | +92.2 | 727 |
 | text → html | simple.txt | none | 154 → 155 (+1) | none | +0.1 | 1 |
-| markdown → html | simple.md | none | 154 → 560 (+406) | PIL, cryptography, lxml, markdown, nh3, pypdf, reportlab, xhtml2pdf | +44.7 | 408 |
-| markdown → pdf | simple.md | none | 154 → 561 (+407) | PIL, cryptography, lxml, markdown, nh3, pypdf, reportlab, xhtml2pdf | +94.0 | 756 |
+| markdown → html | simple.md | none | 154 → 560 (+406) | PIL, cryptography, lxml, markdown, nh3, pypdf, reportlab, xhtml2pdf | +44.7 | 396 |
+| markdown → pdf | simple.md | none | 154 → 561 (+407) | PIL, cryptography, lxml, markdown, nh3, pypdf, reportlab, xhtml2pdf | +94.0 | 814 |
 
 Fixture identities (full hashes are in the JSON output):
 
