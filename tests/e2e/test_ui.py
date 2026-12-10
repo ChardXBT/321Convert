@@ -263,7 +263,7 @@ def test_keyboard_reaches_drop_zone(server, page, console_errors):
             break
     assert page.evaluate("document.activeElement.id") == "dropZone"
     with page.expect_file_chooser():
-        page.keyboard.press("Enter")
+        page.locator("#dropZone").press("Enter")
 
 
 def test_dialogs_open_and_close(server, page, console_errors):
