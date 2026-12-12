@@ -118,6 +118,12 @@ def test_orchestrated_evidence_smoke_schema_sections_and_environment(monkeypatch
     )
     monkeypatch.setattr(benchmark, "git_head", lambda: "0" * 40)
 
+    monkeypatch.setattr(
+        benchmark,
+        "meminfo_totals",
+        lambda: {"total_ram_bytes": 8192, "total_swap_bytes": 0},
+    )
+
     evidence = benchmark.orchestrate(SimpleNamespace())
 
     assert evidence["schema"] == "321convert-cold-start-benchmark-v2"
@@ -149,19 +155,47 @@ def test_environment_info_records_resource_environment_and_numpy(monkeypatch):
     monkeypatch.setenv("MAX_CONCURRENT_CONVERSIONS", "1")
     monkeypatch.setenv("OPENBLAS_NUM_THREADS", "7")
 
+    from importlib import metadata
+
+    monkeypatch.setattr(
+        benchmark,
+        "meminfo_totals",
+        lambda: {"total_ram_bytes": None, "total_swap_bytes": None},
+    )
+    monkeypatch.setattr(
+        benchmark,
+        "cgroup_memory_info",
+        lambda: {"version": None, "path": None, "available": False},
+    )
+
+    real_version = metadata.version
+
+    def simulated_version(name):
+        if name == "numpy":
+            return "2.4.0"
+        return real_version(name)
+
+    monkeypatch.setattr(metadata, "version", simulated_version)
     info = benchmark.environment_info()
 
-    assert info["memory"]["total_ram_bytes"] > 0
-    assert info["memory"]["total_swap_bytes"] >= 0
-    assert info["memory"]["cgroup"]["version"] in {None, 1, 2}
+    assert info["memory"]["total_ram_bytes"] is None
+    assert info["memory"]["total_swap_bytes"] is None
+    assert info["memory"]["cgroup"]["available"] is False
     variables = info["conversion_resource_environment"]
     assert set(variables) == set(benchmark.CONVERSION_RESOURCE_ENV_VARS)
     assert variables["CONVERSION_MEMORY_BYTES"] == "123456"
     assert variables["MAX_CONCURRENT_CONVERSIONS"] == "1"
     assert variables["OPENBLAS_NUM_THREADS"] == "7"
     assert variables["OMP_NUM_THREADS"] is None
-    assert "numpy" in info["package_versions"]
-    assert info["package_versions"]["numpy"]
+    assert info["package_versions"]["numpy"] == "2.4.0"
+
+    def without_numpy(name):
+        if name == "numpy":
+            raise metadata.PackageNotFoundError(name)
+        return real_version(name)
+
+    monkeypatch.setattr(metadata, "version", without_numpy)
+    assert benchmark.package_versions()["numpy"] is None
 
 
 def test_meminfo_totals_parses_ram_and_swap(tmp_path):
@@ -252,3 +286,33 @@ def test_cgroup_memory_missing_path_is_explicitly_unavailable(tmp_path):
     assert info["version"] == 2
     assert info["available"] is False
     assert info["path"] == "/missing.service"
+
+
+def test_cgroup_memory_hybrid_uses_legacy_memory_controller(tmp_path):
+    cgroup_root = tmp_path / "cgroup"
+    (cgroup_root / "unified.slice").mkdir(parents=True)
+    legacy = cgroup_root / "memory" / "legacy.slice"
+    legacy.mkdir(parents=True)
+    (legacy / "memory.usage_in_bytes").write_text("512\n", encoding="utf-8")
+    proc_cgroup = tmp_path / "proc-cgroup"
+    proc_cgroup.write_text("0::/unified.slice\n2:memory:/legacy.slice\n", encoding="utf-8")
+
+    info = benchmark.cgroup_memory_info(cgroup_root, proc_cgroup)
+
+    assert info["version"] == 1
+    assert info["available"] is True
+    assert info["path"] == "/legacy.slice"
+    assert info["memory_usage_bytes"] == 512
+
+
+def test_cgroup_membership_without_readable_memory_data_is_unavailable(tmp_path):
+    cgroup_root = tmp_path / "cgroup"
+    (cgroup_root / "no-memory").mkdir(parents=True)
+    (cgroup_root / "memory" / "no-memory").mkdir(parents=True)
+    proc_cgroup = tmp_path / "proc-cgroup"
+    for line, version in (("0::/no-memory\n", 2), ("2:memory:/no-memory\n", 1)):
+        proc_cgroup.write_text(line, encoding="utf-8")
+        info = benchmark.cgroup_memory_info(cgroup_root, proc_cgroup)
+        assert info["version"] == version
+        assert info["available"] is False
+        assert info["path"] == "/no-memory"

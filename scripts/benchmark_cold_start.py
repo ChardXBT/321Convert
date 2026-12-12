@@ -1313,7 +1313,10 @@ def cgroup_memory_info(cgroup_root: Path | None = None, proc_cgroup_path: Path |
         elif "memory" in controllers.split(","):
             v1_path = path
 
-    if v2_path is not None:
+    # A unified hierarchy can coexist with a v1 memory controller. In
+    # that case the explicit memory membership, not the generic v2 entry,
+    # identifies the hierarchy that actually supplies the memory evidence.
+    if v2_path is not None and v1_path is None:
         directory = _cgroup_directory(cgroup_root, v2_path)
         info = {"version": 2, "path": v2_path, "available": directory.is_dir()}
         if not info["available"]:
@@ -1331,6 +1334,11 @@ def cgroup_memory_info(cgroup_root: Path | None = None, proc_cgroup_path: Path |
         )
         info["events"] = _cgroup_key_values(directory / "memory.events")
         info["stat"] = _cgroup_key_values(directory / "memory.stat")
+        info["available"] = (
+            info["memory_max_raw"] == "max"
+            or any(value is not None for key, value in info.items() if key.endswith("_bytes"))
+            or bool(info["events"] or info["stat"])
+        )
         return info
 
     if v1_path is not None:
@@ -1352,6 +1360,11 @@ def cgroup_memory_info(cgroup_root: Path | None = None, proc_cgroup_path: Path |
         info["failcnt"] = _cgroup_int(directory / "memory.failcnt")
         info["oom_control"] = _cgroup_key_values(directory / "memory.oom_control")
         info["stat"] = _cgroup_key_values(directory / "memory.stat")
+        info["available"] = (
+            any(value is not None for key, value in info.items() if key.endswith("_bytes"))
+            or info["failcnt"] is not None
+            or bool(info["oom_control"] or info["stat"])
+        )
         return info
 
     return {"version": None, "path": None, "available": False, "error": "no memory cgroup entry"}
