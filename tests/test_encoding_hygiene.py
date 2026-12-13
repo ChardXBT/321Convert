@@ -13,7 +13,9 @@ REPO = Path(__file__).resolve().parents[1]
 
 def _run_warning_enabled_python(arguments, timeout):
     env = os.environ.copy()
-    env.pop("PYTHONIOENCODING", None)
+    # Match the UTF-8 decoder below regardless of the child locale. This
+    # setting affects stdio, not the implicit file encodings under test.
+    env["PYTHONIOENCODING"] = "utf-8"
     env.pop("PYTHONWARNINGS", None)
     return subprocess.run(  # noqa: S603 -- fixed interpreter and literal arguments
         [sys.executable, "-X", "warn_default_encoding", *arguments],
@@ -35,6 +37,20 @@ def _assert_no_encoding_warning_from(result, path):
     output = result.stdout + result.stderr
     assert result.returncode == 0, output
     assert _encoding_warning(output, path) is None, output
+
+
+def test_warning_probe_captures_unicode_with_non_utf8_locale(monkeypatch):
+    monkeypatch.setenv("LC_ALL", "C")
+    monkeypatch.setenv("PYTHONCOERCECLOCALE", "0")
+    monkeypatch.setenv("PYTHONUTF8", "0")
+    monkeypatch.setenv("PYTHONIOENCODING", "ascii:strict")
+    result = _run_warning_enabled_python(
+        ["-c", "import sys; print(chr(0x96EA)); print(chr(0x96EA), file=sys.stderr)"],
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["\N{CJK UNIFIED IDEOGRAPH-96EA}"]
+    assert result.stderr.splitlines() == ["\N{CJK UNIFIED IDEOGRAPH-96EA}"]
 
 
 def test_health_probe_does_not_warn_about_implicit_encoding():
