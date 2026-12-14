@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -254,6 +255,41 @@ def test_mobile_no_horizontal_overflow(server, page, console_errors, sample_file
     assert box["height"] >= 40
 
 
+@contextmanager
+def _expect_file_chooser_opened(page):
+    if page.context.browser.browser_type.name != "chromium":
+        with page.expect_file_chooser() as opened:
+            yield
+        assert opened.value.element.get_attribute("id") == "fileInput", "opened the wrong file input"
+        return
+
+    session = page.context.new_cdp_session(page)
+    intercepting = False
+    try:
+        root = session.send("DOM.getDocument")["root"]["nodeId"]
+        input_node = session.send("DOM.querySelector", {"nodeId": root, "selector": "#fileInput"})["nodeId"]
+        assert input_node, "missing upload input"
+        input_backend_id = session.send("DOM.describeNode", {"nodeId": input_node})["node"]["backendNodeId"]
+        opened = []
+        session.on("Page.fileChooserOpened", opened.append)
+        session.send("Page.enable")
+        session.send("Page.setInterceptFileChooserDialog", {"enabled": True})
+        intercepting = True
+        assert not opened, "file chooser opened before keyboard activation"
+        yield
+        deadline = time.monotonic() + 30
+        while not opened and time.monotonic() < deadline:
+            page.wait_for_timeout(10)
+        assert opened, "keyboard activation did not open the file chooser"
+        assert opened[0].get("backendNodeId") == input_backend_id, "opened the wrong file input"
+    finally:
+        try:
+            if intercepting:
+                session.send("Page.setInterceptFileChooserDialog", {"enabled": False})
+        finally:
+            session.detach()
+
+
 def test_keyboard_reaches_drop_zone(server, page, console_errors):
     page.goto(server)
     page.locator("body").click(position={"x": 5, "y": 5})
@@ -262,8 +298,18 @@ def test_keyboard_reaches_drop_zone(server, page, console_errors):
         if page.evaluate("document.activeElement.id") == "dropZone":
             break
     assert page.evaluate("document.activeElement.id") == "dropZone"
-    with page.expect_file_chooser():
-        page.locator("#dropZone").press("Enter")
+    with _expect_file_chooser_opened(page):
+        page.keyboard.press("Enter")
+
+
+def test_file_chooser_waiter_rejects_another_input(page):
+    page.set_content(
+        '<input id="fileInput" type="file"><input id="otherInput" type="file">'
+        '<button onclick="otherInput.click()">Open other input</button>'
+    )
+    with pytest.raises(AssertionError, match="opened the wrong file input"):
+        with _expect_file_chooser_opened(page):
+            page.get_by_role("button", name="Open other input").press("Enter")
 
 
 def test_dialogs_open_and_close(server, page, console_errors):

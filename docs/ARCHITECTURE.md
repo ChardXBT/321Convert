@@ -33,6 +33,8 @@ templates/index.html    Single page; the registry is embedded as JSON for the UI
 tests/                  pytest suite; tests/e2e holds Playwright browser tests, tests/js the Node
                         frontend tests (run from tests/test_frontend_js.py)
 docs/specs/             Specs for features that are not built yet
+docs/PUBLIC-API-INVENTORY.md
+                        Public HTTP/configuration compatibility inventory and migration options
 ```
 
 ## Request flow

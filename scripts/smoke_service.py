@@ -26,6 +26,11 @@ LINES = [
     "Final scanned line five",
 ]
 MIB = 1024 * 1024
+# `docker top` and `docker exec cat` are local daemon reads that normally finish
+# in well under a second. Ten seconds leaves headroom for a cold or busy daemon
+# without letting a hung Docker CLI stall the smoke run forever. check_output()
+# delegates to subprocess.run(), which kills and reaps the child on timeout.
+DOCKER_COMMAND_TIMEOUT_SECONDS = 10.0
 
 
 def request(url, data=None, headers=None):
@@ -80,10 +85,16 @@ def check_ocr(data, pages=1):
 
 
 def docker(container, *args):
-    return subprocess.check_output(  # noqa: S603
-        ["docker", *args[:1], container, *args[1:]],  # noqa: S607
-        text=True,
-    ).strip()
+    try:
+        return subprocess.check_output(  # noqa: S603
+            ["docker", *args[:1], container, *args[1:]],  # noqa: S607
+            text=True,
+            timeout=DOCKER_COMMAND_TIMEOUT_SECONDS,
+        ).strip()
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(
+            f"docker command timed out after {DOCKER_COMMAND_TIMEOUT_SECONDS} seconds: {exc.cmd!r}"
+        ) from exc
 
 
 def gunicorn_identity(container):
