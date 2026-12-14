@@ -6,47 +6,12 @@ seconds each; they stay in the default suite on purpose.
 
 import io
 import json
-from pathlib import Path
 
 import pytest
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image
 
 from core import config
 from tests import samples
-
-FONT_PATH = Path(__file__).resolve().parent.parent / "conversions" / "fonts" / "DejaVuSans.ttf"
-
-LINES = [
-    "INVOICE TOTAL 1234 USD",
-    "Scanned document line two",
-    "Another row of text here",
-    "Reference number 987654",
-    "Final scanned line five",
-]
-
-
-def _scanned_page() -> Image.Image:
-    image = Image.new("RGB", (1240, 1754), "white")
-    draw = ImageDraw.Draw(image)
-    font = ImageFont.truetype(str(FONT_PATH), 30)
-    for index, line in enumerate(LINES):
-        draw.text((80, 120 + index * 80), line, fill="black", font=font)
-    return image
-
-
-def _scanned_png() -> io.BytesIO:
-    buffer = io.BytesIO()
-    _scanned_page().save(buffer, "PNG")
-    buffer.seek(0)
-    return buffer
-
-
-def _scanned_pdf(pages: int = 1) -> io.BytesIO:
-    images = [_scanned_page() for _ in range(pages)]
-    buffer = io.BytesIO()
-    images[0].save(buffer, "PDF", save_all=pages > 1, append_images=images[1:])
-    buffer.seek(0)
-    return buffer
 
 
 def _notes(response) -> list[str]:
@@ -61,7 +26,7 @@ pytestmark = pytest.mark.ocr
 
 
 def test_pdf_to_txt_ocr(client):
-    response = samples.convert(client, "scan.pdf", _scanned_pdf(), "txt")
+    response = samples.convert(client, "scan.pdf", samples.scanned_pdf(), "txt")
     assert response.status_code == 200
     assert response.mimetype == "text/plain"
     assert "INVOICE" in _collapsed(response.data.decode("utf-8"))
@@ -69,7 +34,7 @@ def test_pdf_to_txt_ocr(client):
 
 
 def test_pdf_to_docx_ocr(client):
-    response = samples.convert(client, "scan.pdf", _scanned_pdf(), "docx")
+    response = samples.convert(client, "scan.pdf", samples.scanned_pdf(), "docx")
     assert response.status_code == 200
     from docx import Document
 
@@ -80,7 +45,7 @@ def test_pdf_to_docx_ocr(client):
 
 def test_ocr_page_cap(client, monkeypatch):
     monkeypatch.setattr(config, "OCR_MAX_PAGES", 1)
-    response = samples.convert(client, "scan.pdf", _scanned_pdf(pages=2), "txt")
+    response = samples.convert(client, "scan.pdf", samples.scanned_pdf(pages=2), "txt")
     assert response.status_code == 200
     text = _collapsed(response.data.decode("utf-8"))
     notes = _notes(response)
@@ -102,7 +67,7 @@ def test_ocr_note_names_only_pages_that_yielded_text(client, monkeypatch):
         return "RECOGNISED" if len(calls) == 1 else ""
 
     monkeypatch.setattr(ocr, "recognize", first_page_only)
-    response = samples.convert(client, "scan.pdf", _scanned_pdf(pages=2), "txt")
+    response = samples.convert(client, "scan.pdf", samples.scanned_pdf(pages=2), "txt")
     assert response.status_code == 200
     assert len(calls) == 2
     # Two pages were attempted but only page 1 produced text.
@@ -111,7 +76,7 @@ def test_ocr_note_names_only_pages_that_yielded_text(client, monkeypatch):
 
 def test_ocr_time_budget_zero(client, monkeypatch):
     monkeypatch.setattr(config, "OCR_TIME_BUDGET", 0)
-    response = samples.convert(client, "scan.pdf", _scanned_pdf(), "txt")
+    response = samples.convert(client, "scan.pdf", samples.scanned_pdf(), "txt")
     assert response.status_code == 200
     notes = _notes(response)
     assert any("stopped after 0 page(s)" in note for note in notes)
@@ -132,14 +97,14 @@ def test_ocr_budget_predictive(client, monkeypatch):
         return "pretend recognised text"
 
     monkeypatch.setattr(ocr, "recognize", slow_recognize)
-    response = samples.convert(client, "scan.pdf", _scanned_pdf(pages=3), "txt")
+    response = samples.convert(client, "scan.pdf", samples.scanned_pdf(pages=3), "txt")
     assert response.status_code == 200
     assert len(calls) == 1
     assert any("stopped after 1 page(s)" in note for note in _notes(response))
 
 
 def test_image_to_txt(client):
-    response = samples.convert(client, "scan.png", _scanned_png(), "txt")
+    response = samples.convert(client, "scan.png", samples.scanned_png(), "txt")
     assert response.status_code == 200
     assert response.mimetype == "text/plain"
     assert "INVOICE" in _collapsed(response.data.decode("utf-8"))
@@ -160,7 +125,7 @@ def test_selectable_pdf_skips_ocr(client, monkeypatch):
 
 def test_engine_thread_and_detector_limits(client):
     """After a real OCR run the engine must keep the settled resource caps."""
-    response = samples.convert(client, "scan.png", _scanned_png(), "txt")
+    response = samples.convert(client, "scan.png", samples.scanned_png(), "txt")
     assert response.status_code == 200
 
     from conversions import ocr
@@ -190,7 +155,7 @@ def test_missing_models_fail_before_network(tmp_path, monkeypatch):
 
 def test_image_to_txt_exif_rotation(client):
     """An EXIF-rotated scan must be recognised after orientation is applied."""
-    rotated = _scanned_page().rotate(90, expand=True)
+    rotated = samples.scanned_page().rotate(90, expand=True)
     exif = Image.Exif()
     exif[0x0112] = 6  # Orientation: display rotated 90 degrees CW
     buffer = io.BytesIO()
@@ -220,7 +185,7 @@ def test_ocr_memory_error_is_safe_and_actionable(client, monkeypatch, error_kind
         raise ONNXRuntimeError("synthetic-private-marker") from cause
 
     monkeypatch.setattr(ocr, "_get_engine", lambda: failing_engine)
-    response = samples.convert(client, "scan.png", _scanned_png(), "txt")
+    response = samples.convert(client, "scan.png", samples.scanned_png(), "txt")
     assert response.status_code == 422
     assert response.get_json()["error"] == ("The conversion needs too much memory. Try a smaller file.")
     assert b"synthetic-private-marker" not in response.data
@@ -233,7 +198,7 @@ def test_non_native_ocr_error_is_not_misclassified(client, monkeypatch):
         raise ValueError("std::bad_alloc synthetic-private-marker")
 
     monkeypatch.setattr(ocr, "_get_engine", lambda: failing_engine)
-    response = samples.convert(client, "scan.png", _scanned_png(), "txt")
+    response = samples.convert(client, "scan.png", samples.scanned_png(), "txt")
     assert response.status_code == 422
     assert response.get_json()["error"] == (
         "The file could not be converted. It may be damaged or unsupported."
