@@ -7,6 +7,7 @@ sanitised with nh3 before xhtml2pdf sees it.
 
 import base64
 import html
+import logging
 import re
 from io import BytesIO
 from pathlib import Path
@@ -16,6 +17,8 @@ from core import config
 from core.errors import ConversionError
 from core.runner import ConversionResult
 from core.uploads import read_text
+
+logger = logging.getLogger(__name__)
 
 _HEADING_RE = re.compile(r"^Heading (\d)$")
 _TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.I | re.S)
@@ -47,6 +50,8 @@ _HEX_COLOR = re.compile(r"[0-9A-Fa-f]{6}")
 
 
 def _run_html(run) -> str:
+    from docx.oxml.exceptions import InvalidXmlError
+
     text = html.escape(run.text or "").replace("\n", "<br>")
     if not text:
         return ""
@@ -67,13 +72,15 @@ def _run_html(run) -> str:
         styles.append(f"font-size:{run.font.size.pt:g}pt")
     try:
         rgb = run.font.color.rgb
-    except Exception:
+    except (InvalidXmlError, ValueError):
+        # Malformed colour markup only affects optional styling; the text still converts.
         rgb = None
     if rgb:
         styles.append(f"color:#{str(rgb).lower()}")
     try:
         highlight = run.font.highlight_color
-    except Exception:
+    except (InvalidXmlError, ValueError):
+        # Malformed highlight markup only affects optional styling; the text still converts.
         highlight = None
     background = _HIGHLIGHT_CSS.get(getattr(highlight, "name", ""), "") if highlight else ""
     if background:
@@ -88,10 +95,13 @@ def _run_html(run) -> str:
 
 
 def _paragraph_style(paragraph) -> str:
+    from docx.oxml.exceptions import InvalidXmlError
+
     styles = []
     try:
         alignment = paragraph.alignment
-    except Exception:
+    except (InvalidXmlError, ValueError):
+        # Malformed alignment markup only affects optional alignment; the text still converts.
         alignment = None
     align = {
         "LEFT": "left",
@@ -111,7 +121,8 @@ def _paragraph_style(paragraph) -> str:
     ):
         try:
             value = getattr(fmt, attribute)
-        except Exception:
+        except ValueError:
+            # Malformed spacing or indent markup only affects optional style; the text still converts.
             value = None
         if value:
             styles.append(f"{css_prop}:{value.pt:g}pt")
@@ -207,12 +218,14 @@ def _inline_html(item, document, budget, notes) -> str:
 
 
 def _cell_style(cell) -> str:
+    from docx.oxml.exceptions import InvalidXmlError
     from docx.oxml.ns import qn
 
     styles = []
     try:
         width = cell.width
-    except Exception:
+    except (InvalidXmlError, ValueError):
+        # Malformed width markup only affects optional cell sizing; table text still converts.
         width = None
     if width:
         styles.append(f"width:{width.pt:g}pt")
@@ -491,7 +504,11 @@ def _document(path: Path):
 def _docx_title(document, stem: str) -> str:
     try:
         title = document.core_properties.title
-    except Exception:
+    except Exception as exc:
+        logger.warning(
+            "docx title metadata unreadable; using filename fallback error_type=%s",
+            type(exc).__name__,
+        )
         title = None
     return (title or "").strip() or stem
 
