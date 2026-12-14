@@ -10,6 +10,8 @@ import pytest
 from core import runner
 from core.errors import ConversionCrashed, ConversionError
 
+pytestmark = pytest.mark.fast
+
 
 def _worker_with_message(monkeypatch, message):
     worker = runner._Worker(
