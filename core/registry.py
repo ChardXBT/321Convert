@@ -217,6 +217,11 @@ def validate_options(family_id: str, output_ext: str, form: Mapping[str, str]) -
     return values
 
 
+def _option_ids_for_family(family: Family) -> list[str]:
+    applicable = {option.id for output in family.outputs for option in options_for(family.id, output)}
+    return [option.id for option in OPTIONS if option.id in applicable]
+
+
 def describe() -> dict:
     accept = ",".join(f".{ext}" for ext in sorted(_FAMILY_BY_EXT))
     return {
@@ -228,7 +233,7 @@ def describe() -> dict:
                 "label": family.label,
                 "extensions": sorted(family.extensions),
                 "outputs": [{"ext": ext, "label": OUTPUT_FORMATS[ext].label} for ext in family.outputs],
-                "options": [option.id for option in OPTIONS if _applies_to_family(option, family.id)],
+                "options": _option_ids_for_family(family),
             }
             for family in FAMILIES
         ],
@@ -247,10 +252,3 @@ def describe() -> dict:
             for option in OPTIONS
         },
     }
-
-
-def _applies_to_family(option: Option, family_id: str) -> bool:
-    if option.families is not None:
-        return family_id in option.families
-    family = _FAMILY_BY_ID[family_id]
-    return option.outputs is None or any(ext in family.outputs for ext in option.outputs)
