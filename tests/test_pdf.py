@@ -163,10 +163,6 @@ def _use_reader(monkeypatch, pages, metadata=None):
     monkeypatch.setattr("pypdf.PdfReader", lambda _path: reader)
 
 
-def _no_ocr(monkeypatch):
-    monkeypatch.setattr(pdf_module, "_ocr_pages", lambda *_args: {})
-
-
 def _install_clock(monkeypatch, times):
     values = itertools.chain(times, itertools.repeat(times[-1]))
     monkeypatch.setattr(pdf_module, "time", SimpleNamespace(monotonic=lambda: next(values)))
@@ -177,16 +173,15 @@ def test_to_txt_unicode_line_endings_and_trailing_space(tmp_path, monkeypatch):
         monkeypatch,
         [
             _FakePage("Café\r\nnaïve   \r\n\nsecond line\t "),
-            _FakePage("Grüße  "),
+            _FakePage("Grüße über alles  "),
         ],
     )
-    _no_ocr(monkeypatch)
     input_path = _write_input(tmp_path, b"pdf")
     output_path = tmp_path / "out.txt"
 
     result = pdf_module.to_txt(input_path, output_path, {})
 
-    assert output_path.read_text(encoding="utf-8") == "Café\nnaïve\n\nsecond line\n\nGrüße"
+    assert output_path.read_text(encoding="utf-8") == "Café\nnaïve\n\nsecond line\n\nGrüße über alles"
     assert result.path == str(output_path)
     assert result.extension == "txt"
     assert result.notes == []
@@ -293,7 +288,6 @@ def test_to_txt_page_limit_exact_and_over_limit(tmp_path, monkeypatch):
         "pypdf.PdfReader",
         lambda path: _reader_with_text_pages(2 if str(path).endswith("two.pdf") else 3),
     )
-    _no_ocr(monkeypatch)
     two = _write_input(tmp_path, b"two", name="two.pdf")
     three = _write_input(tmp_path, b"three", name="three.pdf")
 
@@ -310,7 +304,6 @@ def test_to_docx_paragraphs_unicode_and_metadata(tmp_path, monkeypatch):
         [_FakePage("  Café   first  \nline\n\n\n Second\tparagraph  \n\n\nThird  ")],
         metadata={"/Title": "  " + "T" * 250 + "  "},
     )
-    _no_ocr(monkeypatch)
     input_path = _write_input(tmp_path, b"pdf")
     output_path = tmp_path / "out.docx"
 
@@ -337,7 +330,6 @@ def test_to_docx_embedded_image_size_boundary_duplicates_and_bad_data(tmp_path, 
         SimpleNamespace(data=b""),
     ]
     _use_reader(monkeypatch, [_FakePage("selectable text", images)])
-    _no_ocr(monkeypatch)
     input_path = _write_input(tmp_path, b"pdf")
     output_path = tmp_path / "out.docx"
 
@@ -358,7 +350,6 @@ def test_to_docx_embedded_image_count_cap_across_pages(tmp_path, monkeypatch):
             _FakePage("more selectable text", second_images),
         ],
     )
-    _no_ocr(monkeypatch)
     input_path = _write_input(tmp_path, b"pdf")
     output_path = tmp_path / "out.docx"
 
