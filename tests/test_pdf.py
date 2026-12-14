@@ -417,6 +417,52 @@ def test_to_txt_ocr_predictive_exact_boundary_allows_page(tmp_path, monkeypatch)
     assert not any("time limit" in note for note in result.notes)
 
 
+def test_to_images_rejects_negative_negative_page_size(tmp_path, monkeypatch):
+    from PIL import Image
+
+    class Bitmap:
+        def to_pil(self):
+            return Image.new("RGB", (1, 1))
+
+        def close(self):
+            pass
+
+    class NegativePage:
+        def __init__(self):
+            self.scales = []
+
+        def get_size(self):
+            return (-100.0, -100.0)
+
+        def render(self, scale):
+            self.scales.append(scale)
+            return Bitmap()
+
+        def close(self):
+            pass
+
+    class FakeDocument:
+        def __init__(self, page):
+            self.page = page
+
+        def __len__(self):
+            return 1
+
+        def __getitem__(self, _index):
+            return self.page
+
+        def close(self):
+            pass
+
+    page = NegativePage()
+    monkeypatch.setattr("pypdfium2.PdfDocument", lambda _path: FakeDocument(page))
+    input_path = _write_input(tmp_path, b"pdf")
+
+    with pytest.raises(ConversionError, match="invalid page size"):
+        pdf_module.to_images(input_path, tmp_path / "out.png", {})
+    assert page.scales == []
+
+
 def test_to_images_single_page_png_with_missing_quality_key(tmp_path):
     from PIL import Image
 
