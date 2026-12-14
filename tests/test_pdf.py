@@ -100,6 +100,12 @@ def test_pdf_to_jpg_quality_changes_size(client):
     assert len(small.data) != len(large.data)
 
 
+@pytest.mark.parametrize("quality", ["-1", "0", "101", "abc"])
+def test_pdf_to_jpg_quality_validation(client, quality):
+    response = samples.convert(client, "q.pdf", samples.pdf_text(["text"]), "jpg", quality=quality)
+    assert response.status_code == 400
+
+
 def test_pdf_page_limit(client, monkeypatch):
     monkeypatch.setattr(config, "MAX_PDF_PAGES", 1)
     response = samples.convert(client, "two.pdf", samples.pdf_text(["a", "b"]), "txt")
