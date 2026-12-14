@@ -222,6 +222,7 @@ def test_limit_memory_bounds_allocation():
         cwd=Path(__file__).resolve().parent.parent,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=120,
         check=False,
     )
