@@ -90,7 +90,7 @@ def _ocr_pages(pdf_path: Path, candidates: list[int], notes: list[str]) -> dict[
         for index in candidates[: config.OCR_MAX_PAGES]:
             elapsed = time.monotonic() - started
             # Predictive: don't start a page that probably would not finish.
-            if elapsed > config.OCR_TIME_BUDGET or (
+            if elapsed >= config.OCR_TIME_BUDGET or (
                 done and elapsed + last_duration > config.OCR_TIME_BUDGET
             ):
                 timed_out = True
