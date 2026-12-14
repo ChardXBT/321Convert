@@ -138,6 +138,25 @@ def base_env(extra: dict | None = None) -> dict:
     return env
 
 
+def _as_text(value: str | bytes | None) -> str:
+    """Child output as str; TimeoutExpired can carry bytes even with text=True."""
+    if value is None:
+        return ""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    return value
+
+
+def _kill_process_group(process: subprocess.Popen) -> None:
+    """Stop the child and every descendant in its process group."""
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    except OSError:  # pragma: no cover - non-POSIX fallback
+        process.kill()
+
+
 def run_timed(
     command: list[str],
     *,
@@ -154,28 +173,31 @@ def run_timed(
         else:  # pragma: no cover - the benchmark host is Linux
             timed_command = command
         started = time.perf_counter()
+        # Own process group so a timeout also stops grandchildren started under
+        # /usr/bin/time, not just the time wrapper itself.
+        process = subprocess.Popen(  # noqa: S603 -- fixed argv built by this harness
+            timed_command,
+            cwd=cwd,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+        )
         try:
-            completed = subprocess.run(  # noqa: S603 -- fixed argv built by this harness
-                timed_command,
-                cwd=cwd,
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                check=False,
-            )
-            wall_ms = ms(started)
+            stdout, stderr = process.communicate(timeout=timeout)
             timed_out = False
-        except subprocess.TimeoutExpired as exc:
-            completed = exc
-            wall_ms = ms(started)
+        except subprocess.TimeoutExpired:
+            _kill_process_group(process)
+            stdout, stderr = process.communicate()
             timed_out = True
+        wall_ms = ms(started)
         data = {
-            "returncode": getattr(completed, "returncode", None),
+            "returncode": process.returncode,
             "timed_out": timed_out,
             "wall_ms": wall_ms,
-            "stdout": getattr(completed, "stdout", "") or "",
-            "stderr": getattr(completed, "stderr", "") or "",
+            "stdout": _as_text(stdout),
+            "stderr": _as_text(stderr),
         }
         data.update(parse_time_verbose(time_path))
         return data
