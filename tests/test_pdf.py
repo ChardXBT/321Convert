@@ -188,41 +188,37 @@ def test_to_txt_unicode_line_endings_and_trailing_space(tmp_path, monkeypatch):
 
 
 def test_to_txt_scanned_threshold_boundary(tmp_path, monkeypatch):
+    from conversions import ocr
+
     monkeypatch.setattr(config, "OCR_MIN_TEXT_CHARS", 12)
-    _use_reader(
-        monkeypatch,
-        [_FakePage("x" * 12), _FakePage("y" * 11), _FakePage(" \n\t")],
-    )
     calls = []
 
-    def fake_ocr(_path, candidates, _notes):
-        calls.append(list(candidates))
-        return {}
+    def recognize(_image):
+        calls.append(1)
+        return ""
 
-    monkeypatch.setattr(pdf_module, "_ocr_pages", fake_ocr)
-    input_path = _write_input(tmp_path, b"pdf")
+    monkeypatch.setattr(ocr, "recognize", recognize)
+    input_path = _write_input(tmp_path, samples.pdf_text(["x" * 12, "y" * 11, ""]))
+    output_path = tmp_path / "out.txt"
 
-    pdf_module.to_txt(input_path, tmp_path / "out.txt", {})
+    pdf_module.to_txt(input_path, output_path, {})
 
-    assert calls == [[1, 2]]
+    assert len(calls) == 2
+    text = output_path.read_text(encoding="utf-8")
+    assert "x" * 12 in text and "y" * 11 in text
 
 
 def test_to_txt_applies_ocr_page_text_and_notes(tmp_path, monkeypatch):
-    _use_reader(monkeypatch, [_FakePage("selectable words"), _FakePage("")])
+    from conversions import ocr
 
-    def fake_ocr(_path, candidates, notes):
-        assert candidates == [1]
-        notes.append("OCR note")
-        return {1: "recognised écriture"}
-
-    monkeypatch.setattr(pdf_module, "_ocr_pages", fake_ocr)
-    input_path = _write_input(tmp_path, b"pdf")
+    monkeypatch.setattr(ocr, "recognize", lambda _image: "recognised écriture")
+    input_path = _write_input(tmp_path, samples.pdf_text(["selectable words", ""]))
     output_path = tmp_path / "out.txt"
 
     result = pdf_module.to_txt(input_path, output_path, {})
 
     assert output_path.read_text(encoding="utf-8") == "selectable words\n\nrecognised écriture"
-    assert result.notes == ["OCR note"]
+    assert "Text on page(s) 2 was recognised with OCR; check it for errors." in result.notes
 
 
 @pytest.mark.parametrize("payload", [b"", b"not a PDF"], ids=["empty", "malformed"])
