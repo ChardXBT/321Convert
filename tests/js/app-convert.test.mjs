@@ -11,6 +11,20 @@ import {addFile, createHarness, REGISTRY, tick} from "./dom-stub.mjs";
 
 const file = (name) => ({name, size: 10, lastModified: Date.now()});
 
+const trackObjectUrls = (context) => {
+    const created = [];
+    const revoked = [];
+    context.URL.createObjectURL = () => {
+        const url = `blob:tracked-${created.length}`;
+        created.push(url);
+        return url;
+    };
+    context.URL.revokeObjectURL = (url) => {
+        revoked.push(url);
+    };
+    return {created, revoked};
+};
+
 test("a convertRow failure lands the row in error and frees the batch", async () => {
     const {context, elements, windowListeners, xhrs} = createHarness({
         registry: REGISTRY,
@@ -134,7 +148,8 @@ test("unsupported files never enter the conversion queue", () => {
 });
 
 test("the target select is locked while a row is in flight; a forced change is ignored", async () => {
-    const {elements, xhrs} = createHarness({registry: REGISTRY});
+    const {context, elements, xhrs} = createHarness({registry: REGISTRY});
+    const {created, revoked} = trackObjectUrls(context);
     addFile(elements, file("pic.png"));
     const row = elements.fileList.children[0];
     const select = () => row.querySelector("select");
@@ -166,13 +181,65 @@ test("the target select is locked while a row is in flight; a forced change is i
     assert.equal(row.dataset.status, "done");
     assert.equal(xhrs[0].data.fields.target, target, "the request kept the original target");
     assert.equal(select().disabled, false, "settled rows unlock their target");
+    assert.equal(created.length, 1);
+    assert.deepEqual(revoked, []);
 
     // Changing a done row's target still resets it to ready (base behaviour).
     select().value = "png";
     select().dispatch("change", {});
     assert.equal(row.dataset.status, "ready");
     assert.equal(row.querySelector("a.download-button"), null);
+    assert.deepEqual(revoked, created, "target change releases the superseded result URL");
 });
+
+for (const action of ["clear all", "remove row"]) {
+    test(`an in-flight ${action} cannot strand a result URL`, async () => {
+        const {context, elements, xhrs} = createHarness({registry: REGISTRY});
+        const {created, revoked} = trackObjectUrls(context);
+        addFile(elements, file("owned.png"));
+        const row = elements.fileList.children[0];
+
+        elements.convertAll.dispatch("click", {});
+        assert.equal(row.dataset.status, "uploading");
+        const clearDisabledInFlight = elements.clearAll.disabled;
+        const removeDisabledInFlight = row.querySelector(".remove").disabled;
+        if (action === "clear all") {
+            elements.clearAll.dispatch("click", {});
+        } else {
+            row.querySelector(".remove").dispatch("click", {});
+        }
+        const rowsAfterReleaseAttempt = elements.fileList.children.length;
+
+        xhrs[0].status = 200;
+        xhrs[0].response = {text: async () => ""};
+        xhrs[0].onload?.();
+        await tick();
+
+        const remaining = elements.fileList.children[0];
+        let clearEnabledAfterSettle = false;
+        let removeEnabledAfterSettle = false;
+        if (remaining) {
+            assert.equal(remaining.dataset.status, "done");
+            clearEnabledAfterSettle = !elements.clearAll.disabled;
+            removeEnabledAfterSettle = !remaining.querySelector(".remove").disabled;
+            if (action === "clear all") {
+                elements.clearAll.dispatch("click", {});
+            } else {
+                remaining.querySelector(".remove").dispatch("click", {});
+            }
+        }
+        assert.deepEqual(
+            revoked,
+            created,
+            "every minted result URL must be revoked once its owning row is gone",
+        );
+        assert.equal(clearDisabledInFlight, true);
+        assert.equal(removeDisabledInFlight, true);
+        assert.equal(rowsAfterReleaseAttempt, 1, "the in-flight row stays owned");
+        assert.equal(clearEnabledAfterSettle, true);
+        assert.equal(removeEnabledAfterSettle, true);
+    });
+}
 
 const fireLateEvents = (xhr) => {
     xhr.upload.onprogress?.({lengthComputable: true, loaded: 10, total: 10});

@@ -23,6 +23,7 @@ def test_frontend_file_lifecycle():
         cwd=REPO,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=180,
         check=False,
     )

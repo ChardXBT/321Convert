@@ -199,7 +199,7 @@ def robots():
 @app.route("/health")
 def health():
     try:
-        with tempfile.NamedTemporaryFile(mode="w", dir=tempfile.gettempdir(), delete=True):
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=tempfile.gettempdir(), delete=True):
             pass
     except OSError:
         return jsonify({"status": "degraded"}), 503
