@@ -149,7 +149,7 @@ def _paragraphs(text: str) -> list[str]:
     return [" ".join(chunk.split()) for chunk in re.split(r"\n\s*\n", text) if chunk.strip()]
 
 
-def _pdf_page_images(page, document, budget):
+def _pdf_page_images(page, document, budget, page_number: int | None = None):
     """Embed up to *budget* images from one page; returns images embedded."""
     Image = conversions._pillow()
     from docx.shared import Inches
@@ -157,7 +157,12 @@ def _pdf_page_images(page, document, budget):
     embedded = 0
     try:
         images = list(page.images)
-    except Exception:
+    except Exception as exc:
+        logger.warning(
+            "pdf image extraction failed page=%s; skipping embedded images error_type=%s",
+            page_number if page_number is not None else "unknown",
+            type(exc).__name__,
+        )
         return 0
     for image in images:
         if embedded >= budget:
@@ -211,7 +216,7 @@ def to_docx(input_path: Path, output_path: Path, options: dict) -> ConversionRes
         text = page_texts[index]
         for paragraph in _paragraphs(text):
             document.add_paragraph(paragraph)
-        image_budget -= _pdf_page_images(page, document, image_budget)
+        image_budget -= _pdf_page_images(page, document, image_budget, page_number=index + 1)
         if index < len(reader.pages) - 1:
             document.add_page_break()
     if not any_text:
