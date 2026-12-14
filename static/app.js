@@ -133,6 +133,7 @@
               ? `Convert ${pending} files`
               : "Convert";
         elements.clearAll.hidden = state.rows.length === 0;
+        elements.clearAll.disabled = state.running;
         elements.downloadAll.hidden =
             state.rows.filter((r) => r.status === ROW_STATUS.DONE).length < 2;
         document
@@ -140,6 +141,9 @@
             .forEach((button) => {
                 button.disabled = state.running;
             });
+        document.querySelectorAll(".file-row .remove").forEach((button) => {
+            button.disabled = state.running;
+        });
     };
 
     const updateOptions = () => {
@@ -309,7 +313,10 @@
         remove.type = "button";
         remove.setAttribute("aria-label", `Remove ${row.file.name}`);
         remove.appendChild(icon("i-x"));
-        remove.addEventListener("click", () => removeRow(row));
+        remove.addEventListener("click", () => {
+            if (state.running || isInFlight(row)) return;
+            removeRow(row);
+        });
         item.appendChild(remove);
 
         row.elements.item = item;
@@ -596,6 +603,7 @@
     elements.convertAll.addEventListener("click", convertAll);
 
     elements.clearAll.addEventListener("click", () => {
+        if (state.running) return;
         state.rows.forEach((row) => {
             if (row.resultUrl) URL.revokeObjectURL(row.resultUrl);
         });
