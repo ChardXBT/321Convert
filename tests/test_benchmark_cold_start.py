@@ -276,6 +276,21 @@ def test_selected_matrix_rejects_malformed_selectors(workloads):
         benchmark.selected_matrix(workloads)
 
 
+def test_main_rejects_malformed_workload_before_orchestration(monkeypatch, tmp_path):
+    output = tmp_path / "evidence.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["benchmark_cold_start.py", "--workloads", "not-a-selector", "--output", str(output)],
+    )
+    monkeypatch.setattr(benchmark, "orchestrate", lambda args: {"benchmark_wall_s": 0.0})
+
+    with pytest.raises(RuntimeError, match="malformed workload selector"):
+        benchmark.main()
+
+    assert not output.exists()
+
+
 def test_measure_process_probe_preserves_partial_failures_without_time_statistics(monkeypatch):
     def failed_probe(*args, **kwargs):
         return {

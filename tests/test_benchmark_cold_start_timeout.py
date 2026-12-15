@@ -87,7 +87,9 @@ def test_terminate_process_group_stops_term_resistant_grandchildren(tmp_path):
 
     cold_start.terminate_process_group(proc, term_timeout=0.2)
 
-    time.sleep(0.1)
+    deadline = time.monotonic() + 2
+    while _alive(grandchild) and time.monotonic() < deadline:
+        time.sleep(0.05)
     survived = _alive(grandchild)
     if survived:
         os.kill(grandchild, signal.SIGKILL)

@@ -1628,6 +1628,7 @@ def main() -> int:
         child_conversion(args)
         return 0
 
+    selected_matrix(args.workloads)
     evidence = orchestrate(args)
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
