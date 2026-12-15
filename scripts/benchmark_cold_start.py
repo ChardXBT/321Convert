@@ -1009,18 +1009,36 @@ def measure_url(url: str, repeats: int) -> dict:
     }
 
 
-def terminate_process_group(proc: subprocess.Popen) -> tuple[str, str]:
+def process_group_exists(pgid: int) -> bool:
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:  # pragma: no cover - same-user benchmark processes normally avoid this
+        return True
+    return True
+
+
+def terminate_process_group(proc: subprocess.Popen, term_timeout: float = 8.0) -> tuple[str, str]:
     try:
         os.killpg(proc.pid, signal.SIGTERM)
     except ProcessLookupError:
         pass
-    try:
-        proc.wait(timeout=8)
-    except subprocess.TimeoutExpired:
+    deadline = time.monotonic() + term_timeout
+    while time.monotonic() < deadline:
+        proc.poll()
+        if proc.returncode is not None and not process_group_exists(proc.pid):
+            break
+        time.sleep(0.05)
+    if process_group_exists(proc.pid):
         try:
             os.killpg(proc.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
         proc.wait(timeout=5)
     stdout, stderr = proc.communicate()
     return stdout.decode(errors="replace"), stderr.decode(errors="replace")

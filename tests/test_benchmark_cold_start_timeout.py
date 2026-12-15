@@ -1,5 +1,7 @@
 import json
 import os
+import signal
+import subprocess
 import sys
 import time
 
@@ -54,3 +56,39 @@ def test_run_timed_success_path_is_unchanged():
     assert row["timed_out"] is False
     assert row["returncode"] == 0
     assert row["stdout"].strip() == "ok"
+
+
+def test_terminate_process_group_stops_term_resistant_grandchildren(tmp_path):
+    pid_file = tmp_path / "grandchild.pid"
+    ready_file = tmp_path / "grandchild.ready"
+    grandchild_code = (
+        "import signal,time,pathlib; "
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+        f"pathlib.Path({str(ready_file)!r}).write_text('ready'); "
+        "time.sleep(60)"
+    )
+    parent_code = (
+        "import subprocess,sys,pathlib; "
+        f"child=subprocess.Popen([sys.executable,'-c',{grandchild_code!r}], "
+        "stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); "
+        f"pathlib.Path({str(pid_file)!r}).write_text(str(child.pid)); "
+    )
+    proc = subprocess.Popen(  # noqa: S603 -- fixed interpreter and test-generated process tree
+        [sys.executable, "-c", parent_code],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    )
+    deadline = time.monotonic() + 5
+    while not ready_file.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert ready_file.exists()
+    grandchild = int(pid_file.read_text())
+
+    cold_start.terminate_process_group(proc, term_timeout=0.2)
+
+    time.sleep(0.1)
+    survived = _alive(grandchild)
+    if survived:
+        os.kill(grandchild, signal.SIGKILL)
+    assert not survived
