@@ -9,7 +9,7 @@ import {createRequire} from "node:module";
 import test from "node:test";
 
 const require = createRequire(import.meta.url);
-const {ROW_STATUS, newFileRow, transitionRow} = require("../../static/file-states.js");
+const {ROW_STATUS, ROW_TRANSITIONS, newFileRow, transitionRow} = require("../../static/file-states.js");
 
 const FAMILY = {id: "image", outputs: [{ext: "jpg", label: "JPG"}]};
 
@@ -84,6 +84,69 @@ test("only declared transitions are allowed", () => {
     );
     transitionRow(done, ROW_STATUS.READY);
     assert.equal(done.status, "ready");
+});
+
+test("the declared transition table is exhaustive over all 36 status pairs", () => {
+    const states = Object.values(ROW_STATUS);
+    assert.equal(states.length, 6);
+    assert.deepEqual(
+        Object.keys(ROW_TRANSITIONS).sort(),
+        [...states].sort(),
+        "every state and no extra state has a declared edge list",
+    );
+    assert.equal(
+        Object.values(ROW_TRANSITIONS).flat().length,
+        10,
+        "the table has exactly ten declared non-self edges",
+    );
+
+    const inState = {
+        [ROW_STATUS.READY]: () => makeRow(),
+        [ROW_STATUS.UNSUPPORTED]: () => makeUnsupported(),
+        [ROW_STATUS.UPLOADING]: () => uploadingRow(),
+        [ROW_STATUS.CONVERTING]: () => {
+            const row = uploadingRow();
+            transitionRow(row, ROW_STATUS.CONVERTING);
+            return row;
+        },
+        [ROW_STATUS.DONE]: () => {
+            const row = uploadingRow();
+            transitionRow(row, ROW_STATUS.DONE, {resultUrl: "blob:x", resultName: "a.jpg"});
+            return row;
+        },
+        [ROW_STATUS.ERROR]: () => {
+            const row = uploadingRow();
+            transitionRow(row, ROW_STATUS.ERROR, {error: "boom"});
+            return row;
+        },
+    };
+    const validFields = {
+        [ROW_STATUS.READY]: {},
+        [ROW_STATUS.UNSUPPORTED]: {family: null, error: "unsupported"},
+        [ROW_STATUS.UPLOADING]: {},
+        [ROW_STATUS.CONVERTING]: {},
+        [ROW_STATUS.DONE]: {resultUrl: "blob:y", resultName: "b.jpg"},
+        [ROW_STATUS.ERROR]: {error: "again"},
+    };
+
+    states.forEach((from) => {
+        states.forEach((to) => {
+            const row = inState[from]();
+            const allowed = from === to || ROW_TRANSITIONS[from].includes(to);
+            if (allowed) {
+                assert.doesNotThrow(
+                    () => transitionRow(row, to, validFields[to]),
+                    `${from} -> ${to}`,
+                );
+                assert.equal(row.status, to);
+            } else {
+                assert.throws(
+                    () => transitionRow(row, to, validFields[to]),
+                    new RegExp(`"${from}" -> "${to}"`),
+                );
+            }
+        });
+    });
 });
 
 test("error rows are re-tryable and target changes reset to ready", () => {
