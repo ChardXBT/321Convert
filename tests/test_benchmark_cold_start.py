@@ -270,7 +270,9 @@ def test_selected_matrix_accepts_whitespace_around_selector_items():
     assert len(selected) == 2
 
 
-@pytest.mark.parametrize("workloads", ["image", "image->", "->jpg", "image->jpg,,pdf->txt"])
+@pytest.mark.parametrize(
+    "workloads", ["image", "image->", "->jpg", "image->jpg,,pdf->txt", "image->jpg->extra"]
+)
 def test_selected_matrix_rejects_malformed_selectors(workloads):
     with pytest.raises(RuntimeError, match="malformed workload selector"):
         benchmark.selected_matrix(workloads)

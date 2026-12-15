@@ -703,7 +703,7 @@ def selected_matrix(workloads: str | None) -> list[tuple[str, str]]:
     malformed = []
     for item in workloads.split(","):
         selector = item.strip()
-        parts = [part.strip() for part in selector.split("->", 1)]
+        parts = [part.strip() for part in selector.split("->")]
         if len(parts) != 2 or not all(parts):
             malformed.append(item)
             continue
