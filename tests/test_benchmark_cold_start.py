@@ -5,6 +5,8 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 BENCHMARK_SCRIPT = ROOT / "scripts" / "benchmark_cold_start.py"
 
@@ -196,6 +198,106 @@ def test_environment_info_records_resource_environment_and_numpy(monkeypatch):
 
     monkeypatch.setattr(metadata, "version", without_numpy)
     assert benchmark.package_versions()["numpy"] is None
+
+
+def test_environment_info_records_conversion_resource_caps(monkeypatch):
+    monkeypatch.setattr(
+        benchmark,
+        "meminfo_totals",
+        lambda: {"total_ram_bytes": None, "total_swap_bytes": None},
+    )
+    monkeypatch.setattr(
+        benchmark,
+        "cgroup_memory_info",
+        lambda: {"version": None, "path": None, "available": False},
+    )
+    examples = {
+        "MAX_UPLOAD_BYTES": "1024",
+        "MAX_OUTPUT_BYTES": "4096",
+        "MAX_IMAGE_PIXELS": "1000",
+        "MAX_PDF_PAGES": "3",
+        "PDF_RENDER_SCALE": "1.5",
+        "MAX_SPREADSHEET_CELLS": "25",
+        "MAX_HTML_BYTES": "512",
+        "OCR_TIME_BUDGET": "2.5",
+        "OCR_RENDER_SCALE": "1.25",
+    }
+    for name, value in examples.items():
+        monkeypatch.setenv(name, value)
+
+    variables = benchmark.environment_info()["conversion_resource_environment"]
+
+    for name, value in examples.items():
+        assert variables[name] == value
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        "--import-repeats",
+        "--process-probe-repeats",
+        "--inner-process-repeats",
+        "--server-repeats",
+        "--route-repeats",
+        "--cold-repeats",
+        "--warm-repeats",
+        "--error-repeats",
+        "--count",
+        "--repeats",
+        "--inner-repeats",
+    ],
+)
+@pytest.mark.parametrize("value", ["0", "-1"])
+def test_benchmark_rejects_non_positive_repeat_counts(option, value):
+    with pytest.raises(SystemExit) as excinfo:
+        benchmark.build_parser().parse_args([option, value])
+
+    assert excinfo.value.code == 2
+
+
+@pytest.mark.parametrize("value", ["0", "-0.5"])
+def test_benchmark_rejects_non_positive_child_timeout(value):
+    with pytest.raises(SystemExit) as excinfo:
+        benchmark.build_parser().parse_args(["--child-timeout", value])
+
+    assert excinfo.value.code == 2
+
+
+def test_selected_matrix_accepts_whitespace_around_selector_items():
+    selected = benchmark.selected_matrix("image->jpg, pdf->txt")
+
+    assert set(selected) == {("image", "jpg"), ("pdf", "txt")}
+    assert len(selected) == 2
+
+
+@pytest.mark.parametrize("workloads", ["image", "image->", "->jpg", "image->jpg,,pdf->txt"])
+def test_selected_matrix_rejects_malformed_selectors(workloads):
+    with pytest.raises(RuntimeError, match="malformed workload selector"):
+        benchmark.selected_matrix(workloads)
+
+
+def test_measure_process_probe_preserves_partial_failures_without_time_statistics(monkeypatch):
+    def failed_probe(*args, **kwargs):
+        return {
+            "wall_ms": 12.5,
+            "stdout": "child failed before json",
+            "stderr": "simulated child failure",
+            "returncode": 1,
+        }
+
+    monkeypatch.setattr(benchmark, "run_timed", failed_probe)
+    args = SimpleNamespace(process_probe_repeats=2, inner_process_repeats=1)
+
+    result = benchmark.measure_process_probe(args)
+
+    assert result["external_wall"]["n"] == 2
+    assert result["external_maxrss"] is None
+    assert result["warm_up"] is None
+    assert result["worker_start_return_medians"] == []
+    assert result["worker_close_join_medians"] == []
+    assert result["tree_after_warm_first"] is None
+    assert len(result["raw"]) == 2
+    assert all("simulated child failure" in row["stderr"] for row in result["raw"])
 
 
 def test_meminfo_totals_parses_ram_and_swap(tmp_path):

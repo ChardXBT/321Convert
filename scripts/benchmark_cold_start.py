@@ -10,6 +10,7 @@ import argparse
 import hashlib
 import io
 import json
+import math
 import os
 import platform
 import re
@@ -39,7 +40,27 @@ CONVERSION_RESOURCE_ENV_VARS = (
     "CONVERSION_MEMORY_BYTES",
     "MAX_CONCURRENT_CONVERSIONS",
     "BUSY_WAIT_SECONDS",
+    "MAX_UPLOAD_BYTES",
+    "MAX_OUTPUT_BYTES",
+    "MAX_ARCHIVE_BYTES",
+    "MAX_ARCHIVE_FILES",
+    "MAX_IMAGE_PIXELS",
+    "MAX_FRAMES",
+    "MAX_ANIMATION_PIXELS",
+    "MAX_PDF_PAGES",
+    "MAX_PDF_RENDER_PAGES",
+    "PDF_RENDER_SCALE",
+    "MAX_SPREADSHEET_CELLS",
+    "MAX_PDF_TABLE_ROWS",
+    "MAX_HTML_BYTES",
+    "MAX_EMBEDDED_IMAGE_BYTES",
+    "MAX_EMBEDDED_IMAGES",
+    "MAX_CSS_BYTES",
+    "OCR_MAX_PAGES",
+    "OCR_TIME_BUDGET",
+    "OCR_RENDER_SCALE",
     "OCR_THREADS",
+    "OCR_MIN_TEXT_CHARS",
     "OPENBLAS_NUM_THREADS",
     "OMP_NUM_THREADS",
     "MKL_NUM_THREADS",
@@ -679,9 +700,16 @@ def selected_matrix(workloads: str | None) -> list[tuple[str, str]]:
     if not workloads:
         return matrix
     wanted = set()
+    malformed = []
     for item in workloads.split(","):
-        family, target = item.strip().split("->", 1)
-        wanted.add((family, target))
+        selector = item.strip()
+        parts = [part.strip() for part in selector.split("->", 1)]
+        if len(parts) != 2 or not all(parts):
+            malformed.append(item)
+            continue
+        wanted.add((parts[0], parts[1]))
+    if malformed:
+        raise RuntimeError(f"malformed workload selector(s): {malformed}")
     unknown = wanted - set(matrix)
     if unknown:
         raise RuntimeError(f"unknown workload selector(s): {sorted(unknown)}")
@@ -890,12 +918,12 @@ def measure_process_probe(args) -> dict:
             row["stderr"] = external["stderr"][-500:]
         rows.append(row)
     internals = [row["internal"] for row in rows if "internal" in row]
+    external_maxrss = [row["external_maxrss_kib"] for row in rows if row.get("external_maxrss_kib")]
+    warm_up_values = [row["warm_up_ms"] for row in internals]
     return {
         "external_wall": number_stats([row["external_wall_ms"] for row in rows], "ms"),
-        "external_maxrss": number_stats(
-            [row["external_maxrss_kib"] for row in rows if row.get("external_maxrss_kib")], "KiB"
-        ),
-        "warm_up": number_stats([row["warm_up_ms"] for row in internals], "ms"),
+        "external_maxrss": number_stats(external_maxrss, "KiB") if external_maxrss else None,
+        "warm_up": number_stats(warm_up_values, "ms") if warm_up_values else None,
         "worker_start_return_medians": [row["worker_start_return"] for row in internals],
         "worker_close_join_medians": [row["worker_close_join"] for row in internals],
         "tree_after_warm_first": internals[0].get("tree_after_warm") if internals else None,
@@ -1476,21 +1504,41 @@ def orchestrate(args) -> dict:
     return evidence
 
 
+def positive_int(value: str) -> int:
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"invalid positive integer: {value!r}") from exc
+    if parsed < 1:
+        raise argparse.ArgumentTypeError("value must be a positive integer")
+    return parsed
+
+
+def positive_float(value: str) -> float:
+    try:
+        parsed = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"invalid positive number: {value!r}") from exc
+    if parsed <= 0 or not math.isfinite(parsed):
+        raise argparse.ArgumentTypeError("value must be a finite positive number")
+    return parsed
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--output",
         default=str(Path(tempfile.gettempdir()) / "321convert-cold-start-benchmark.json"),
     )
-    parser.add_argument("--import-repeats", type=int, default=7)
-    parser.add_argument("--process-probe-repeats", type=int, default=5)
-    parser.add_argument("--inner-process-repeats", type=int, default=10)
-    parser.add_argument("--server-repeats", type=int, default=5)
-    parser.add_argument("--route-repeats", type=int, default=25)
-    parser.add_argument("--cold-repeats", type=int, default=3)
-    parser.add_argument("--warm-repeats", type=int, default=5)
-    parser.add_argument("--error-repeats", type=int, default=2)
-    parser.add_argument("--child-timeout", type=float, default=150)
+    parser.add_argument("--import-repeats", type=positive_int, default=7)
+    parser.add_argument("--process-probe-repeats", type=positive_int, default=5)
+    parser.add_argument("--inner-process-repeats", type=positive_int, default=10)
+    parser.add_argument("--server-repeats", type=positive_int, default=5)
+    parser.add_argument("--route-repeats", type=positive_int, default=25)
+    parser.add_argument("--cold-repeats", type=positive_int, default=3)
+    parser.add_argument("--warm-repeats", type=positive_int, default=5)
+    parser.add_argument("--error-repeats", type=positive_int, default=2)
+    parser.add_argument("--child-timeout", type=positive_float, default=150)
     parser.add_argument(
         "--workloads",
         default=None,
@@ -1522,10 +1570,10 @@ def build_parser() -> argparse.ArgumentParser:
     child.add_argument("--target")
     child.add_argument("--input")
     child.add_argument("--workdir")
-    child.add_argument("--count", type=int, default=1)
+    child.add_argument("--count", type=positive_int, default=1)
     child.add_argument("--prime", action="store_true")
-    child.add_argument("--repeats", type=int, default=25)
-    child.add_argument("--inner-repeats", type=int, default=10)
+    child.add_argument("--repeats", type=positive_int, default=25)
+    child.add_argument("--inner-repeats", type=positive_int, default=10)
     return parser
 
 
