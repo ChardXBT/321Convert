@@ -221,6 +221,8 @@ def test_environment_info_records_conversion_resource_caps(monkeypatch):
         "MAX_HTML_BYTES": "512",
         "OCR_TIME_BUDGET": "2.5",
         "OCR_RENDER_SCALE": "1.25",
+        "RATE_LIMIT_REQUESTS": "30",
+        "RATE_LIMIT_WINDOW": "120",
     }
     for name, value in examples.items():
         monkeypatch.setenv(name, value)
