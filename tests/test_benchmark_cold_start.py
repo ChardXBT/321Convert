@@ -255,8 +255,8 @@ def test_benchmark_rejects_non_positive_repeat_counts(option, value):
     assert excinfo.value.code == 2
 
 
-@pytest.mark.parametrize("value", ["0", "-0.5"])
-def test_benchmark_rejects_non_positive_child_timeout(value):
+@pytest.mark.parametrize("value", ["0", "-0.5", "nan", "inf"])
+def test_benchmark_rejects_invalid_child_timeout(value):
     with pytest.raises(SystemExit) as excinfo:
         benchmark.build_parser().parse_args(["--child-timeout", value])
 
