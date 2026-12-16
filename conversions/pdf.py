@@ -90,7 +90,7 @@ def _ocr_pages(pdf_path: Path, candidates: list[int], notes: list[str]) -> dict[
         for index in candidates[: config.OCR_MAX_PAGES]:
             elapsed = time.monotonic() - started
             # Predictive: don't start a page that probably would not finish.
-            if elapsed > config.OCR_TIME_BUDGET or (
+            if elapsed >= config.OCR_TIME_BUDGET or (
                 done and elapsed + last_duration > config.OCR_TIME_BUDGET
             ):
                 timed_out = True
@@ -232,7 +232,7 @@ def _render_page(page, scale_cap=None, max_side=4000):
     """Render one page, capped at ``max_side`` px on the long side and the
     global image-pixel budget. The returned RGB image owns its bytes."""
     width, height = page.get_size()
-    if not width or not height or width * height <= 0:
+    if width <= 0 or height <= 0:
         raise ConversionError("The PDF has an invalid page size.")
     scale = min(
         scale_cap if scale_cap is not None else config.PDF_RENDER_SCALE,
