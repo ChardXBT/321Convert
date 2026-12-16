@@ -413,7 +413,18 @@ def test_to_txt_ocr_predictive_exact_boundary_allows_page(tmp_path, monkeypatch)
     assert not any("time limit" in note for note in result.notes)
 
 
-def test_to_images_rejects_negative_negative_page_size(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("width", "height"),
+    [
+        (-100.0, -100.0),
+        (-100.0, 100.0),
+        (100.0, -100.0),
+        (0.0, 100.0),
+        (100.0, 0.0),
+    ],
+    ids=["negative-negative", "negative-width", "negative-height", "zero-width", "zero-height"],
+)
+def test_to_images_rejects_negative_negative_page_size(tmp_path, monkeypatch, width, height):
     from PIL import Image
 
     class Bitmap:
@@ -423,12 +434,12 @@ def test_to_images_rejects_negative_negative_page_size(tmp_path, monkeypatch):
         def close(self):
             pass
 
-    class NegativePage:
+    class InvalidPage:
         def __init__(self):
             self.scales = []
 
         def get_size(self):
-            return (-100.0, -100.0)
+            return (width, height)
 
         def render(self, scale):
             self.scales.append(scale)
@@ -450,7 +461,7 @@ def test_to_images_rejects_negative_negative_page_size(tmp_path, monkeypatch):
         def close(self):
             pass
 
-    page = NegativePage()
+    page = InvalidPage()
     monkeypatch.setattr("pypdfium2.PdfDocument", lambda _path: FakeDocument(page))
     input_path = _write_input(tmp_path, b"pdf")
 
@@ -489,6 +500,21 @@ def test_to_images_jpg_quality_boundaries(tmp_path, quality):
     with Image.open(output_path) as image:
         image.load()
         assert image.format == "JPEG"
+
+
+def test_to_images_jpg_missing_quality_uses_default_82(tmp_path):
+    input_path = _write_input(tmp_path, samples.pdf_text(["quality"]))
+    default_output = tmp_path / "default.jpg"
+    explicit_output = tmp_path / "explicit.jpg"
+    low_output = tmp_path / "low.jpg"
+
+    default_result = pdf_module.to_images(input_path, default_output, {})
+    explicit_result = pdf_module.to_images(input_path, explicit_output, {"quality": 82})
+    pdf_module.to_images(input_path, low_output, {"quality": 1})
+
+    assert default_result.extension == explicit_result.extension == "jpg"
+    assert default_output.read_bytes() == explicit_output.read_bytes()
+    assert default_output.read_bytes() != low_output.read_bytes()
 
 
 def test_to_images_render_page_cap_exact_boundary(tmp_path, monkeypatch):
