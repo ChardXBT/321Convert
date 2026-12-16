@@ -58,6 +58,22 @@ def test_run_timed_success_path_is_unchanged():
     assert row["stdout"].strip() == "ok"
 
 
+def test_run_timed_keeps_text_when_child_writes_non_utf8_diagnostics():
+    command = [
+        sys.executable,
+        "-c",
+        "import os; os.write(1, b'{\"ok\": true}\\n'); os.write(2, b'diagnostic: \\xff\\n')",
+    ]
+
+    row = cold_start.run_timed(command)
+
+    assert row["returncode"] == 0
+    assert row["timed_out"] is False
+    assert cold_start.last_json(row["stdout"]) == {"ok": True}
+    assert row["stderr"] == "diagnostic: \ufffd\n"
+    json.dumps(row)
+
+
 def test_terminate_process_group_stops_term_resistant_grandchildren(tmp_path):
     pid_file = tmp_path / "grandchild.pid"
     ready_file = tmp_path / "grandchild.ready"
