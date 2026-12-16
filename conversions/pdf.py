@@ -6,8 +6,10 @@ import math
 import re
 import time
 import zipfile
+from contextlib import ExitStack, closing
 from io import BytesIO
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import conversions
 from core import config
@@ -78,6 +80,7 @@ def _ocr_pages(pdf_path: Path, candidates: list[int], notes: list[str]) -> dict[
 
     results = {}
     done = 0
+    failed = 0
     capped = len(candidates) > config.OCR_MAX_PAGES
     timed_out = False
     try:
@@ -91,21 +94,30 @@ def _ocr_pages(pdf_path: Path, candidates: list[int], notes: list[str]) -> dict[
             elapsed = time.monotonic() - started
             # Predictive: don't start a page that probably would not finish.
             if elapsed >= config.OCR_TIME_BUDGET or (
-                done and elapsed + last_duration > config.OCR_TIME_BUDGET
+                (done or failed) and elapsed + last_duration > config.OCR_TIME_BUDGET
             ):
                 timed_out = True
                 break
-            page = pdf[index]
-            try:
-                page_start = time.monotonic()
-                image = _render_page(page, scale_cap=config.OCR_RENDER_SCALE, max_side=ocr.MAX_OCR_SIDE)
+            page_start = time.monotonic()
+            with ExitStack() as resources:
                 try:
-                    text = ocr.recognize(image)
-                finally:
-                    image.close()
+                    page = resources.enter_context(closing(pdf[index]))
+                    rendered = _render_page(
+                        page, scale_cap=config.OCR_RENDER_SCALE, max_side=ocr.MAX_OCR_SIDE
+                    )
+                    image = resources.enter_context(closing(rendered))
+                except ConversionError:
+                    raise
+                except (pdfium.PdfiumError, OSError, ValueError) as exc:
+                    # Raster failure is local to this page; OCR-engine errors are not.
+                    failed += 1
+                    last_duration = time.monotonic() - page_start
+                    logger.warning(
+                        "pdf OCR raster failed page=%s error_type=%s", index + 1, type(exc).__name__
+                    )
+                    continue
+                text = ocr.recognize(image)
                 last_duration = time.monotonic() - page_start
-            finally:
-                page.close()
             done += 1
             if text.strip():
                 results[index] = text
@@ -118,6 +130,8 @@ def _ocr_pages(pdf_path: Path, candidates: list[int], notes: list[str]) -> dict[
             f"OCR stopped after {done} page(s): at most {config.OCR_MAX_PAGES} scanned pages "
             "are recognised per file."
         )
+    if failed:
+        notes.append(f"OCR skipped {failed} page(s) that could not be rendered.")
     if results:
         pages = ", ".join(str(index + 1) for index in sorted(results))
         notes.append(f"Text on page(s) {pages} was recognised with OCR; check it for errors.")
@@ -250,6 +264,14 @@ def _render_page(page, scale_cap=None, max_side=4000):
         bitmap.close()
 
 
+def _save_raster(pdf, index, target, ext, quality):
+    with closing(pdf[index]) as page, closing(_render_page(page)) as image:
+        if ext == "jpg":
+            image.save(target, "JPEG", quality=quality)
+        else:
+            image.save(target, "PNG", optimize=False)
+
+
 def to_images(input_path: Path, output_path: Path, options: dict) -> ConversionResult:
     import pypdfium2 as pdfium
 
@@ -258,40 +280,35 @@ def to_images(input_path: Path, output_path: Path, options: dict) -> ConversionR
     notes = []
 
     try:
-        pdf = pdfium.PdfDocument(str(input_path))
-    except pdfium.PdfiumError as exc:
-        raise ConversionError(
-            "The PDF could not be opened. It may be damaged or password-protected."
-        ) from exc
-    try:
-        total = len(pdf)
-        if total == 0:
-            raise ConversionError("The PDF has no pages.")
-        count = min(total, config.MAX_PDF_RENDER_PAGES)
-        if count < total:
-            notes.append(f"Only the first {count} pages were rendered.")
-        if count == 1:
-            page = pdf[0]
-            image = _render_page(page)
-            if ext == "jpg":
-                image.save(output_path, "JPEG", quality=quality)
-            else:
-                image.save(output_path, "PNG", optimize=False)
-            page.close()
-            return ConversionResult(str(output_path), ext, notes)
+        # Stage complete output on the same filesystem before publishing it.
+        with TemporaryDirectory(dir=output_path.parent, prefix=".pdf-raster-") as stage:
+            try:
+                pdf = pdfium.PdfDocument(str(input_path))
+            except pdfium.PdfiumError as exc:
+                raise ConversionError(
+                    "The PDF could not be opened. It may be damaged or password-protected."
+                ) from exc
 
-        zip_path = output_path.with_suffix(".zip")
-        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_STORED) as archive:
-            for index in range(count):
-                page = pdf[index]
-                image = _render_page(page)
-                buffer = BytesIO()
-                if ext == "jpg":
-                    image.save(buffer, "JPEG", quality=quality)
+            with closing(pdf):
+                total = len(pdf)
+                if total == 0:
+                    raise ConversionError("The PDF has no pages.")
+                count = min(total, config.MAX_PDF_RENDER_PAGES)
+                if count < total:
+                    notes.append(f"Only the first {count} pages were rendered.")
+                destination = output_path if count == 1 else output_path.with_suffix(".zip")
+                pending = Path(stage) / destination.name
+                if count == 1:
+                    _save_raster(pdf, 0, pending, ext, quality)
                 else:
-                    image.save(buffer, "PNG", optimize=False)
-                page.close()
-                archive.writestr(f"page-{index + 1:03d}.{ext}", buffer.getvalue())
-        return ConversionResult(str(zip_path), "zip", notes)
-    finally:
-        pdf.close()
+                    with zipfile.ZipFile(pending, "w", zipfile.ZIP_STORED) as archive:
+                        for index in range(count):
+                            with BytesIO() as buffer:
+                                _save_raster(pdf, index, buffer, ext, quality)
+                                archive.writestr(f"page-{index + 1:03d}.{ext}", buffer.getvalue())
+            pending.replace(destination)
+    except ConversionError:
+        raise
+    except (pdfium.PdfiumError, OSError, ValueError, zipfile.LargeZipFile) as exc:
+        raise ConversionError("The PDF could not be rendered to images.") from exc
+    return ConversionResult(str(destination), ext if count == 1 else "zip", notes)
