@@ -1,10 +1,13 @@
 import io
 import json
 
+import pytest
+
 from core import config
 from tests import samples
 
 
+@pytest.mark.fast
 def test_api_formats_shape(client):
     response = client.get("/api/formats")
     assert response.status_code == 200
@@ -15,6 +18,7 @@ def test_api_formats_shape(client):
     assert {"id", "label", "extensions", "outputs", "options"} <= set(family)
 
 
+@pytest.mark.fast
 def test_missing_file_400(client):
     response = client.post("/api/convert", data={"target": "jpg"})
     assert response.status_code == 400
@@ -53,6 +57,7 @@ def test_long_filename_truncated(client):
     assert len(response.headers["Content-Disposition"]) < 200
 
 
+@pytest.mark.fast
 def test_same_extension_gets_converted_suffix(client):
     response = samples.convert(client, "photo.png", samples.png(), "png")
     assert "photo-converted.png" in response.headers["Content-Disposition"]
@@ -64,6 +69,7 @@ def test_notes_header_is_json_list(client):
     assert isinstance(notes, list)
 
 
+@pytest.mark.fast
 def test_legacy_convert_image(client):
     response = client.post(
         "/convert",
@@ -81,7 +87,7 @@ def test_legacy_document_conversions(client):
         (
             "pdf_to_docx",
             "d.pdf",
-            samples.pdf_text(["hi"]),
+            samples.pdf_text(["hi selectable text"]),
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         ),
         ("create_csv_from_excel", "d.xlsx", samples.xlsx(), "text/csv"),
@@ -112,6 +118,7 @@ def test_404_and_405_json(client):
     assert client.post("/health").status_code == 405
 
 
+@pytest.mark.fast
 def test_health_version(client):
     data = client.get("/health").get_json()
     assert data["status"] == "ok" and "version" in data

@@ -2,6 +2,7 @@ import io
 import json
 import zipfile
 
+import pytest
 from docx import Document
 
 from core import config
@@ -12,8 +13,23 @@ def notes_of(response):
     return json.loads(response.headers.get("X-Conversion-Notes", "[]"))
 
 
-def test_pdf_to_txt_two_pages(client):
-    response = samples.convert(client, "doc.pdf", samples.pdf_text(["alpha page", "beta page"]), "txt")
+def _forbid_ocr(monkeypatch):
+    from conversions import ocr
+
+    def fail(_image):
+        raise AssertionError("selectable text must not use OCR")
+
+    monkeypatch.setattr(ocr, "recognize", fail)
+
+
+def test_pdf_to_txt_two_pages(client, monkeypatch):
+    _forbid_ocr(monkeypatch)
+    response = samples.convert(
+        client,
+        "doc.pdf",
+        samples.pdf_text(["alpha page selectable text", "beta page selectable text"]),
+        "txt",
+    )
     assert response.status_code == 200
     assert response.mimetype == "text/plain"
     text = response.data.decode("utf-8")
@@ -39,7 +55,8 @@ def test_pdf_to_docx_embeds_images(client):
     assert len(document.inline_shapes) >= 1
 
 
-def test_owner_only_encrypted_pdf_works(client):
+def test_owner_only_encrypted_pdf_works(client, monkeypatch):
+    _forbid_ocr(monkeypatch)
     response = samples.convert(client, "own.pdf", samples.pdf_owner_only(), "txt")
     assert response.status_code == 200
     assert b"secret" in response.data
@@ -51,6 +68,31 @@ def test_user_password_pdf_rejected(client):
     assert b"password-protected" in response.data
 
 
+@pytest.mark.parametrize(
+    ("text", "expected_ocr_calls"),
+    [
+        ("hi", 1),
+        ("12345678901", 1),
+        ("123456789012", 0),
+        ("ab cd ef gh", 1),
+    ],
+)
+def test_pdf_ocr_text_threshold(client, monkeypatch, text, expected_ocr_calls):
+    from conversions import ocr
+
+    calls = []
+
+    def fake_recognize(_image):
+        calls.append(1)
+        return ""
+
+    monkeypatch.setattr(ocr, "recognize", fake_recognize)
+    response = samples.convert(client, "threshold.pdf", samples.pdf_text([text]), "txt")
+    assert response.status_code == 200
+    assert len(calls) == expected_ocr_calls
+
+
+@pytest.mark.ocr
 def test_blank_pdf_notes_no_text(client):
     response = samples.convert(client, "blank.pdf", samples.pdf_blank(), "txt")
     assert response.status_code == 200
@@ -102,6 +144,7 @@ def test_pdf_page_limit(client, monkeypatch):
     assert b"limited to" in response.data
 
 
+@pytest.mark.ocr
 def test_pdf_to_docx_notes_blank(client):
     response = samples.convert(client, "blank.pdf", samples.pdf_blank(), "docx")
     assert response.status_code == 200

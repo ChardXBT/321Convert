@@ -3,11 +3,14 @@ import re
 import tempfile
 from pathlib import Path
 
+import pytest
+
 import app as app_module
 from core import config
 from tests import samples
 
 
+@pytest.mark.fast
 def test_home_security_headers(client):
     response = client.get("/")
     assert response.status_code == 200
@@ -20,6 +23,7 @@ def test_home_security_headers(client):
     assert response.headers["Cache-Control"] == "no-store"
 
 
+@pytest.mark.fast
 def test_csp_nonce_matches_html(client):
     response = client.get("/")
     csp = response.headers["Content-Security-Policy"]
@@ -43,6 +47,7 @@ def test_static_cache_headers(client):
     assert plain.headers["Cache-Control"] == "public, max-age=3600"
 
 
+@pytest.mark.fast
 def test_cross_origin_post_rejected(client):
     response = client.post(
         "/api/convert",
@@ -53,6 +58,7 @@ def test_cross_origin_post_rejected(client):
     assert response.status_code == 403
 
 
+@pytest.mark.fast
 def test_sec_fetch_site_cross_site_rejected(client):
     response = client.post(
         "/api/convert",
@@ -73,6 +79,7 @@ def test_same_origin_allowed(client):
     assert response.status_code == 200
 
 
+@pytest.mark.fast
 def test_rate_limit(client, monkeypatch):
     monkeypatch.setattr(config, "RATE_LIMIT_REQUESTS", 1)
     first = client.post("/api/convert", data={"target": "jpg"})
