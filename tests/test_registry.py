@@ -4,6 +4,8 @@ import conversions
 from core import registry
 from core.errors import RequestValidationError
 
+pytestmark = pytest.mark.fast
+
 
 def test_every_advertised_output_has_a_converter():
     for family in registry.describe()["families"]:
