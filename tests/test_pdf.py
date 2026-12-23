@@ -569,3 +569,193 @@ def test_to_images_render_page_cap_exact_boundary(tmp_path, monkeypatch):
     assert result.notes == []
     with zipfile.ZipFile(result.path) as archive:
         assert archive.namelist() == ["page-001.png", "page-002.png", "page-003.png"]
+
+
+def _partial_raster_fixture(monkeypatch, count, failure=None, fail_index=0):
+    from pathlib import Path
+
+    from pypdfium2 import PdfiumError
+
+    events = []
+
+    class Document:
+        def __len__(self):
+            return count
+
+        def __getitem__(self, index):
+            events.append(("open", index))
+            if failure == "open" and index == fail_index:
+                raise PdfiumError("synthetic page open detail")
+            return Page(index)
+
+        def close(self):
+            events.append(("document_close", None))
+
+    class Page:
+        def __init__(self, index):
+            self.index = index
+
+        def close(self):
+            events.append(("page_close", self.index))
+
+    class Raster:
+        def __init__(self, index):
+            self.index = index
+
+        def save(self, target, *_args, **_kwargs):
+            events.append(("save", self.index))
+            if isinstance(target, Path):
+                target.write_bytes(b"fixture-prefix")
+            else:
+                target.write(b"fixture-prefix")
+            if failure == "save" and self.index == fail_index:
+                raise OSError("synthetic save detail")
+
+        def close(self):
+            events.append(("image_close", self.index))
+
+    def render(page, **_kwargs):
+        if failure == "render" and page.index == fail_index:
+            raise PdfiumError("synthetic page render detail")
+        return Raster(page.index)
+
+    monkeypatch.setattr("pypdfium2.PdfDocument", lambda _path: Document())
+    monkeypatch.setattr(pdf_module, "_render_page", render)
+    return events
+
+
+@pytest.mark.parametrize("mode", ["open", "render", "save"])
+@pytest.mark.parametrize("count", [1, 3])
+def test_raster_failure_closes_objects_without_replacing_output(tmp_path, monkeypatch, mode, count):
+    failure_index = 0 if count == 1 else 1
+    events = _partial_raster_fixture(monkeypatch, count, mode, failure_index)
+    original = tmp_path / "out.png"
+    destination = original if count == 1 else original.with_suffix(".zip")
+    destination.write_bytes(b"prior output")
+    source = _write_input(tmp_path, b"synthetic")
+    paths_before = sorted(tmp_path.iterdir())
+
+    with pytest.raises(ConversionError, match="could not be rendered") as exc:
+        pdf_module.to_images(source, original, {})
+
+    assert "synthetic" not in str(exc.value)
+    assert destination.read_bytes() == b"prior output"
+    assert sorted(tmp_path.iterdir()) == paths_before
+    assert events.count(("document_close", None)) == 1
+    assert events[-1] == ("document_close", None)
+    assert ("open", failure_index + 1) not in events
+    if count > 1:
+        assert events.count(("page_close", 0)) == 1
+        assert events.count(("image_close", 0)) == 1
+    assert events.count(("page_close", failure_index)) == int(mode != "open")
+    assert events.count(("image_close", failure_index)) == int(mode == "save")
+
+
+def test_raster_zip_write_failure_does_not_leave_partial_artifact(tmp_path, monkeypatch):
+    events = _partial_raster_fixture(monkeypatch, 2)
+    real_write = zipfile.ZipFile.writestr
+
+    def fail_second(archive, name, payload):
+        if name == "page-002.png":
+            raise OSError("synthetic zip write detail")
+        return real_write(archive, name, payload)
+
+    monkeypatch.setattr(zipfile.ZipFile, "writestr", fail_second)
+    source = _write_input(tmp_path, b"synthetic")
+    paths_before = sorted(tmp_path.iterdir())
+
+    with pytest.raises(ConversionError, match="could not be rendered") as exc:
+        pdf_module.to_images(source, tmp_path / "out.png", {})
+
+    assert "synthetic" not in str(exc.value)
+    assert sorted(tmp_path.iterdir()) == paths_before
+    closed_images = [index for event, index in events if event == "image_close"]
+    assert closed_images == [0, 1]
+    assert events[-1] == ("document_close", None)
+
+
+@pytest.mark.parametrize("mode", ["open", "render"])
+def test_ocr_keeps_readable_and_later_ocr_on_page_failure(tmp_path, monkeypatch, mode):
+    from conversions import ocr
+
+    events = _partial_raster_fixture(monkeypatch, 3, mode, 1)
+    text = "Selectable text remains available."
+    _use_reader(monkeypatch, [_FakePage(text), _FakePage(""), _FakePage("")])
+    monkeypatch.setattr(ocr, "recognize", lambda _image: "later OCR result")
+    target = tmp_path / "out.txt"
+
+    result = pdf_module.to_txt(_write_input(tmp_path, b"synthetic"), target, {})
+
+    output = target.read_text(encoding="utf-8")
+    assert text in output
+    assert "later OCR result" in output
+    assert any("OCR skipped 1 page(s)" in note for note in result.notes)
+    assert any("Text on page(s) 3" in note for note in result.notes)
+    assert events.count(("page_close", 1)) == int(mode == "render")
+    assert events.count(("page_close", 2)) == 1
+    assert events.count(("image_close", 2)) == 1
+    assert events[-1] == ("document_close", None)
+
+
+def test_ocr_engine_error_is_not_swallowed_by_raster_recovery(tmp_path, monkeypatch):
+    from conversions import ocr
+
+    events = _partial_raster_fixture(monkeypatch, 1)
+
+    def fail(_image):
+        raise ConversionError("recognition unavailable")
+
+    monkeypatch.setattr(ocr, "recognize", fail)
+
+    with pytest.raises(ConversionError, match="recognition unavailable"):
+        pdf_module._ocr_pages(tmp_path / "dummy.pdf", [0], [])
+
+    assert events == [("open", 0), ("image_close", 0), ("page_close", 0), ("document_close", None)]
+
+
+def test_failed_ocr_raster_time_counts_toward_predictive_budget(tmp_path, monkeypatch):
+    events = _partial_raster_fixture(monkeypatch, 2, "render", 0)
+    monkeypatch.setattr(config, "OCR_TIME_BUDGET", 10.0)
+    _install_clock(monkeypatch, [0.0, 0.0, 0.0, 6.0, 6.0])
+    notes = []
+
+    assert pdf_module._ocr_pages(tmp_path / "dummy.pdf", [0, 1], notes) == {}
+
+    assert events == [("open", 0), ("page_close", 0), ("document_close", None)]
+    assert any("time limit" in note for note in notes)
+    assert any("OCR skipped 1 page(s)" in note for note in notes)
+
+
+def test_ocr_invalid_page_size_validation_is_not_swallowed(tmp_path, monkeypatch):
+    events = []
+
+    class Document:
+        def __getitem__(self, index):
+            events.append(("open", index))
+            return InvalidPage(index)
+
+        def close(self):
+            events.append(("document_close", None))
+
+    class InvalidPage:
+        def __init__(self, index):
+            self.index = index
+
+        def get_size(self):
+            return (-100.0, 100.0)
+
+        def render(self, **_kwargs):
+            events.append(("render", self.index))
+            raise AssertionError("invalid page reached native render")
+
+        def close(self):
+            events.append(("page_close", self.index))
+
+    monkeypatch.setattr("pypdfium2.PdfDocument", lambda _path: Document())
+    notes = []
+
+    with pytest.raises(ConversionError, match="invalid page size"):
+        pdf_module._ocr_pages(tmp_path / "dummy.pdf", [0], notes)
+
+    assert notes == []
+    assert events == [("open", 0), ("page_close", 0), ("document_close", None)]
