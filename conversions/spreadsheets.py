@@ -225,7 +225,7 @@ def csv_to_xlsx(input_path: Path, output_path: Path, options: dict) -> Conversio
             has_value = has_value or any(raw != "" for raw in row)
             out = []
             for raw in row:
-                if len(raw) > _EXCEL_CELL_CHARS:
+                if len(raw.encode("utf-16-le")) // 2 > _EXCEL_CELL_CHARS:
                     _close_write_only(workbook, worksheet)
                     raise ConversionError(
                         "The CSV file contains a cell longer than Excel's 32,767 character limit."
