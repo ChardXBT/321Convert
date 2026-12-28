@@ -146,6 +146,13 @@ def test_runner_input_overrides_are_excluded_and_node_order_is_controlled(monkey
     assert test_fast.main() == 0
     node_command = next(command for command in commands if "--test" in command)
     assert "--test-concurrency=1" in node_command
+    expected_node_files = sorted(
+        str(path.relative_to(ROOT)) for path in (ROOT / "tests" / "js").glob("*.test.mjs")
+    )
+    assert expected_node_files
+    assert "tests/js/format-contract.test.mjs" in expected_node_files
+    assert node_command[-len(expected_node_files) :] == expected_node_files
+    assert test_fast.NODE_FILES == expected_node_files
     assert environments
     for env in environments:
         assert "NODE_OPTIONS" not in env

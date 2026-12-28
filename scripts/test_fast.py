@@ -16,10 +16,7 @@ PYTEST_FILES = [
     "tests/test_security.py",
     "tests/test_worker_protocol.py",
 ]
-NODE_FILES = [
-    "tests/js/file-states.test.mjs",
-    "tests/js/app-convert.test.mjs",
-]
+NODE_FILES = sorted(str(path.relative_to(ROOT)) for path in (ROOT / "tests" / "js").glob("*.test.mjs"))
 
 
 def _captured_text(output) -> str:
