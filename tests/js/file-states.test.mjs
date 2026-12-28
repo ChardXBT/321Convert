@@ -187,3 +187,32 @@ test("construction cannot create invalid combos", () => {
     assert.throws(() => makeRow({resultUrl: "blob:y"}), /ready/);
     assert.throws(() => newFileRow({status: "unsupported", family: null}), /unsupported/);
 });
+
+test("rows keep independent notes arrays after entering the same state", () => {
+    const first = makeRow({id: 1});
+    const second = makeRow({id: 2});
+    assert.notEqual(first.notes, second.notes);
+
+    transitionRow(first, ROW_STATUS.UPLOADING);
+    transitionRow(second, ROW_STATUS.UPLOADING);
+    assert.notEqual(first.notes, second.notes);
+    first.notes.push("only-first");
+    assert.deepEqual(second.notes, []);
+
+    transitionRow(first, ROW_STATUS.ERROR, {error: "boom"});
+    transitionRow(first, ROW_STATUS.READY);
+    transitionRow(second, ROW_STATUS.ERROR, {error: "boom"});
+    transitionRow(second, ROW_STATUS.READY);
+    assert.notEqual(first.notes, second.notes);
+    first.notes.push("ready-first");
+    assert.deepEqual(second.notes, []);
+});
+
+test("caller-supplied notes are copied onto the row", () => {
+    const notes = ["from-caller"];
+    const row = makeRow({notes});
+    assert.deepEqual(row.notes, ["from-caller"]);
+    assert.notEqual(row.notes, notes);
+    notes.push("later");
+    assert.deepEqual(row.notes, ["from-caller"]);
+});
