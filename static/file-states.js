@@ -83,6 +83,10 @@ const transitionRow = (row, to, fields = {}) => {
         throw new Error(`invalid file status transition "${from}" -> "${to}"`);
     }
     const next = Object.assign({}, row, spec.reset, fields, {status: to});
+    /* reset.notes is a module-level array; clone so rows never share notes. */
+    if (Array.isArray(next.notes)) {
+        next.notes = next.notes.slice();
+    }
     _checkSpec(next, spec, to);
     Object.assign(row, next);
     return row;
@@ -106,6 +110,9 @@ const newFileRow = (fields = {}) => {
     const spec = ROW_STATE_SPEC[row.status];
     if (spec === undefined) {
         throw new Error(`unknown file status "${String(row.status)}"`);
+    }
+    if (Array.isArray(row.notes)) {
+        row.notes = row.notes.slice();
     }
     _checkSpec(row, spec, row.status);
     return row;
