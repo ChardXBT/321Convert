@@ -17,6 +17,22 @@ const makeRow = (fields = {}) => newFileRow({id: 1, family: FAMILY, target: "jpg
 const makeUnsupported = () =>
     newFileRow({id: 2, family: null, status: "unsupported", error: "nope"});
 
+const snapshotRow = (row) => ({
+    id: row.id,
+    status: row.status,
+    family: row.family,
+    target: row.target,
+    progress: row.progress,
+    resultUrl: row.resultUrl,
+    resultName: row.resultName,
+    notes: row.notes.slice(),
+    error: row.error,
+});
+
+const assertUnchanged = (row, before) => {
+    assert.deepEqual(snapshotRow(row), before);
+};
+
 const uploadingRow = () => {
     const row = makeRow();
     transitionRow(row, ROW_STATUS.UPLOADING);
@@ -186,4 +202,40 @@ test("construction cannot create invalid combos", () => {
     assert.throws(() => makeRow({error: "x"}), /ready/);
     assert.throws(() => makeRow({resultUrl: "blob:y"}), /ready/);
     assert.throws(() => newFileRow({status: "unsupported", family: null}), /unsupported/);
+});
+
+test("rejected transitions leave status and companion fields unchanged", () => {
+    const ready = makeRow();
+    const readyBefore = snapshotRow(ready);
+    assert.throws(
+        () => transitionRow(ready, ROW_STATUS.DONE, {resultUrl: "blob:x", resultName: "a.jpg"}),
+        /"ready" -> "done"/,
+    );
+    assertUnchanged(ready, readyBefore);
+    assert.throws(() => transitionRow(ready, "bogus"), /unknown/);
+    assertUnchanged(ready, readyBefore);
+
+    const uploading = uploadingRow();
+    const uploadingBefore = snapshotRow(uploading);
+    assert.throws(() => transitionRow(uploading, ROW_STATUS.DONE), /done/);
+    assertUnchanged(uploading, uploadingBefore);
+    assert.throws(
+        () => transitionRow(uploading, ROW_STATUS.DONE, {resultUrl: "blob:x"}),
+        /done/,
+    );
+    assertUnchanged(uploading, uploadingBefore);
+    assert.throws(
+        () => transitionRow(uploading, ROW_STATUS.DONE, {resultUrl: "blob:x", resultName: ""}),
+        /done/,
+    );
+    assertUnchanged(uploading, uploadingBefore);
+    assert.throws(() => transitionRow(uploading, ROW_STATUS.ERROR), /error/);
+    assertUnchanged(uploading, uploadingBefore);
+    assert.throws(() => transitionRow(uploading, ROW_STATUS.ERROR, {error: ""}), /error/);
+    assertUnchanged(uploading, uploadingBefore);
+
+    transitionRow(uploading, ROW_STATUS.DONE, {resultUrl: "blob:x", resultName: "a.jpg"});
+    assert.equal(uploading.status, "done");
+    assert.equal(uploading.resultUrl, "blob:x");
+    assert.equal(uploading.resultName, "a.jpg");
 });
