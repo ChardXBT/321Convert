@@ -69,7 +69,7 @@ def test_family_option_unions_are_pairwise_applicability_copies():
 
 
 def test_redundancy_table_arithmetic_matches_the_documented_total():
-    inventory = (ROOT / "docs/PUBLIC-API-INVENTORY.md").read_text()
+    inventory = (ROOT / "docs/PUBLIC-API-INVENTORY.md").read_text(encoding="utf-8")
     section = inventory.split("## Redundant-concept count", 1)[1].split("## Three highest-value findings", 1)[
         0
     ]
@@ -130,8 +130,8 @@ def test_upload_size_descriptor_is_the_current_integer_mib_contract(monkeypatch)
 
 
 def test_ui_option_control_inventory_matches_public_options():
-    template = (ROOT / "templates/index.html").read_text()
-    javascript = (ROOT / "static/app.js").read_text()
+    template = (ROOT / "templates/index.html").read_text(encoding="utf-8")
+    javascript = (ROOT / "static/app.js").read_text(encoding="utf-8")
     expected = {option.id for option in registry.OPTIONS}
 
     template_inputs = {_snake(match) for match in re.findall(r'<input id="opt([A-Za-z]+)"', template)}
@@ -194,8 +194,8 @@ def test_static_empty_cache_buster_uses_the_short_cache_inventory(client):
 
 
 def test_deployment_configuration_duplication_inventory():
-    procfile = (ROOT / "Procfile").read_text().strip()
-    render = (ROOT / "render.yaml").read_text()
+    procfile = (ROOT / "Procfile").read_text(encoding="utf-8").strip()
+    render = (ROOT / "render.yaml").read_text(encoding="utf-8")
     proc_command = procfile.split(" ", 1)[1]
     render_command = re.search(r"startCommand: (.*)", render).group(1).strip()
     assert render_command == proc_command

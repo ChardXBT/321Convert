@@ -43,7 +43,7 @@ def test_run_timed_timeout_stops_grandchildren(tmp_path):
     row = cold_start.run_timed([sys.executable, "-c", code], timeout=2)
 
     assert row["timed_out"] is True
-    grandchild = int(pid_file.read_text())
+    grandchild = int(pid_file.read_text(encoding="utf-8"))
     deadline = time.monotonic() + 5
     while _alive(grandchild) and time.monotonic() < deadline:
         time.sleep(0.05)
@@ -99,7 +99,7 @@ def test_terminate_process_group_stops_term_resistant_grandchildren(tmp_path):
     while not ready_file.exists() and time.monotonic() < deadline:
         time.sleep(0.02)
     assert ready_file.exists()
-    grandchild = int(pid_file.read_text())
+    grandchild = int(pid_file.read_text(encoding="utf-8"))
 
     cold_start.terminate_process_group(proc, term_timeout=0.2)
 

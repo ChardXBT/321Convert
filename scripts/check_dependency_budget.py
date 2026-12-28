@@ -103,7 +103,7 @@ def main() -> int:
     args = parser.parse_args()
 
     roots = []
-    for line in args.requirements.read_text().splitlines():
+    for line in args.requirements.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if line and not line.startswith("#"):
             roots.append(Requirement(line))

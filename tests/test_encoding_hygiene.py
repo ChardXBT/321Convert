@@ -82,3 +82,22 @@ def test_text_subprocess_caller_does_not_warn_about_implicit_encoding(test_id, p
     result = _run_warning_enabled_python(["-m", "pytest", "-q", test_id], timeout=120)
 
     _assert_no_encoding_warning_from(result, path)
+
+
+_IMPLICIT_READ_TEXT = re.compile(r"\.read_text\(\s*\)")
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        REPO / "tests" / "dependency_probe.py",
+        REPO / "tests" / "test_public_api_inventory.py",
+        REPO / "tests" / "test_benchmark_cold_start_timeout.py",
+        REPO / "scripts" / "check_dependency_budget.py",
+        REPO / "scripts" / "benchmark_cold_start.py",
+    ],
+)
+def test_remaining_first_party_reads_declare_utf8(path):
+    source = path.read_text(encoding="utf-8")
+    assert _IMPLICIT_READ_TEXT.search(source) is None, path
+    assert 'read_text(encoding="utf-8")' in source or "read_text(encoding='utf-8')" in source
