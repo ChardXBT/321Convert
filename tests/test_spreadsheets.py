@@ -519,7 +519,7 @@ def test_csv_to_xlsx_excel_cell_length_boundary(tmp_path):
 
 
 def test_csv_to_xlsx_excel_cell_length_boundary_utf16(tmp_path):
-    exact_utf16 = "\U0001F600" * 16383 + "a"  # 32,767 UTF-16 code units (16,384 code points)
+    exact_utf16 = "\U0001f600" * 16383 + "a"  # 32,767 UTF-16 code units (16,384 code points)
     assert len(exact_utf16.encode("utf-16-le")) // 2 == 32767
     input_path = tmp_path / "exact_utf16.csv"
     input_path.write_text("value\n" + exact_utf16 + "\n", encoding="utf-8")
@@ -529,7 +529,7 @@ def test_csv_to_xlsx_excel_cell_length_boundary_utf16(tmp_path):
 
     assert load_workbook(exact_output).active["A2"].value == exact_utf16
 
-    over_utf16 = "\U0001F600" * 16384  # 32,768 UTF-16 code units (16,384 code points)
+    over_utf16 = "\U0001f600" * 16384  # 32,768 UTF-16 code units (16,384 code points)
     assert len(over_utf16.encode("utf-16-le")) // 2 == 32768
     input_path.write_text("value\n" + over_utf16 + "\n", encoding="utf-8")
     with pytest.raises(ConversionError, match="32,767"):
