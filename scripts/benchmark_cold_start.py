@@ -154,7 +154,7 @@ def parse_time_verbose(path: Path) -> dict:
     values = {}
     if not path.is_file():
         return values
-    for line in path.read_text().splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         if "Maximum resident set size (kbytes):" in line:
             values["maxrss_kib"] = int(line.rsplit(":", 1)[1])
         elif "User time (seconds):" in line:
@@ -251,7 +251,7 @@ def self_status() -> dict:
 
 def proc_status(pid: int) -> dict:
     try:
-        lines = Path(f"/proc/{pid}/status").read_text().splitlines()
+        lines = Path(f"/proc/{pid}/status").read_text(encoding="utf-8").splitlines()
     except OSError:
         return {}
     wanted = {}
@@ -273,7 +273,7 @@ def process_tree_statuses(root_pid: int) -> list[dict]:
             continue
         pid = int(entry.name)
         try:
-            stat = (entry / "stat").read_text()
+            stat = (entry / "stat").read_text(encoding="utf-8")
             after_comm = stat.rsplit(")", 1)[1].split()
             ppid = int(after_comm[1])
             children.setdefault(ppid, []).append(pid)
